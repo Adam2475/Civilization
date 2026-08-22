@@ -6,13 +6,15 @@ export class AssetLoader {
   private cache: Map<string, GLTF> = new Map();
 
   public async loadAll(): Promise<void> {
+    const base = (import.meta as any).env?.BASE_URL ?? '/';
+
     const assets: { [key: string]: string } = {
-      house: '/assets/models/house_wooden.glb',
-      townCenter: '/assets/models/townhall.glb',
-      tree: '/assets/models/tree_pine.glb',
-      villagerMale: '/assets/models/villager_male.glb',
-      villagerFemale: '/assets/models/villager_female.glb',
-      storage: '/assets/models/wood_deposit.glb',
+      house: `${base}assets/models/house_wooden.glb`,
+      townCenter: `${base}assets/models/townhall.glb`,
+      tree: `${base}assets/models/tree_pine.glb`,
+      villagerMale: `${base}assets/models/villager_male.glb`,
+      villagerFemale: `${base}assets/models/villager_female.glb`,
+      storage: `${base}assets/models/wood_deposit.glb`,
     };
 
     const entries = Object.entries(assets);

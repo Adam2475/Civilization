@@ -1,8 +1,11 @@
 import { GameEngine } from './core/engine';
 import { InputHandler } from './input/inputHandler';
 import { AssetLoader } from './core/assetLoader';
+import { getUsers } from './api';
 
 document.addEventListener('DOMContentLoaded', async () => {
+  const users = await getUsers().catch(e => { console.error(e); return []; });
+  console.log('users', users);
   console.log("Inizializzazione Age of Poly...");
 
   const assetLoader = new AssetLoader();

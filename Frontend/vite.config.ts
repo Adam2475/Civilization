@@ -18,8 +18,16 @@ export default defineConfig({
       }
     }
   },
+  // added an /api DEV proxy to vite to handle API calls
   server: {
     port: 4200,
-    cors: true
-  }
+    cors: true,
+    proxy: {
+      '/api': {
+        target: 'http://backend:8080',
+        changeOrigin: true,
+        secure: false,
+      },
+    },
+  },
 });
