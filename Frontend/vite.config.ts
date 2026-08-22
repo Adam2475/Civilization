@@ -28,6 +28,12 @@ export default defineConfig({
         changeOrigin: true,
         secure: false,
       },
+      '/ws': {
+        target: 'ws://backend:8080',
+        ws: true,
+        changeOrigin: true,
+        secure: false,
+      },
     },
   },
 });
