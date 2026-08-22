@@ -1,5 +1,5 @@
 # Stadio 1: Compilazione del binario e dei sorgenti
-FROM golang:1.21-alpine AS builder
+FROM golang:1.26 AS builder
 WORKDIR /app
 COPY go.mod go.sum ./
 RUN go mod download

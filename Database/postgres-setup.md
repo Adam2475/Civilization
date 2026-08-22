@@ -16,20 +16,6 @@ On Ubuntu/Debian:
 sudo apt update
 sudo apt install postgresql postgresql-contrib
 ```
-
-On macOS with Homebrew:
-
-```bash
-brew install postgresql
-brew services start postgresql
-```
-
-On Windows:
-
-- Install PostgreSQL from the official installer
-- Keep the default port `5432`
-- Set the default superuser password to something like `secret` for local development
-
 ## 2) Start PostgreSQL
 
 Linux:
