@@ -23,7 +23,7 @@ export class MapRenderer {
   }
 
   private generateVisualTerrain() {
-    const size = 100;
+    const size = 20;
     const tileGroup = new THREE.Group();
 
     for (let x = 0; x < size; x++) {

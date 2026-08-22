@@ -5,8 +5,11 @@ import (
 )
 
 func SetupGame() *models.Game {
-	// 1. Initialize a new map
-	gameMap := models.NewMap(100, 100)
+
+	//////////////////////////
+	// Initialize a new map
+	//////////////////////////
+	gameMap := models.NewMap(20, 20)
 
 	// 2. Initialize the Game struct first so 'gameState' exists
 	gameState := &models.Game{
