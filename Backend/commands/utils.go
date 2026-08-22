@@ -9,7 +9,7 @@ import (
 func FindEntityOnMap(m *models.Map, entityType models.EntityType, entityID int) (*models.Entity, int, int) {
 	for y := 0; y < m.Height; y++ {
 		for x := 0; x < m.Width; x++ {
-			cell := &m.Grid[y][x]
+			cell := &m.Tiles[y][x]
 			if cell.Entity != nil && cell.Entity.Type == entityType && cell.Entity.ID == entityID {
 				return cell.Entity, x, y
 			}
@@ -25,7 +25,7 @@ func ValidateTargetTile(m *models.Map, targetX, targetY int) string {
 		return "Target location out of bounds."
 	}
 
-	entity := m.Grid[targetY][targetX].Entity
+	entity := m.Tiles[targetY][targetX].Entity
 	if entity != nil {
 		// Allow target if it's a gatherable resource
 		if entity.Type == models.TypeTree || entity.Type == models.TypeRock {
@@ -56,8 +56,8 @@ func ExecuteGather(gameState *models.Game, user *models.User, resource *models.E
 	if resource.ResourceAmount <= 0 {
 		for y := 0; y < gameState.WorldMap.Height; y++ {
 			for x := 0; x < gameState.WorldMap.Width; x++ {
-				if gameState.WorldMap.Grid[y][x].Entity == resource {
-					gameState.WorldMap.Grid[y][x].Entity = nil
+				if gameState.WorldMap.Tiles[y][x].Entity == resource {
+					gameState.WorldMap.Tiles[y][x].Entity = nil
 				}
 			}
 		}
@@ -70,7 +70,7 @@ func CheckAndGatherAdjacent(gameState *models.Game, user *models.User, vX, vY in
 	for _, o := range offsets {
 		nx, ny := vX+o.dx, vY+o.dy
 		if nx >= 0 && nx < gameState.WorldMap.Width && ny >= 0 && ny < gameState.WorldMap.Height {
-			entity := gameState.WorldMap.Grid[ny][nx].Entity
+			entity := gameState.WorldMap.Tiles[ny][nx].Entity
 			if entity != nil && (entity.Type == models.TypeTree || entity.Type == models.TypeRock) {
 				ExecuteGather(gameState, user, entity)
 				break

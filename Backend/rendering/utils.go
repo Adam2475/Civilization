@@ -34,7 +34,7 @@ func ExtractEntitiesForRenderer(gameState *models.Game) []map[string]any {
 
 	for y := 0; y < gameState.WorldMap.Height; y++ {
 		for x := 0; x < gameState.WorldMap.Width; x++ {
-			cell := gameState.WorldMap.Grid[y][x]
+			cell := gameState.WorldMap.Tiles[y][x]
 			if cell.Entity == nil {
 				continue
 			}

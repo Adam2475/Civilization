@@ -16,7 +16,7 @@ func DespawnPlayer(gameState *models.Game, user *models.User) {
 	}
 
 	// Clear the Castle from the grid if it belongs to this user
-	cell := &gameState.WorldMap.Grid[user.Y][user.X]
+	cell := &gameState.WorldMap.Tiles[user.Y][user.X]
 	if cell.Entity != nil && cell.Entity.ID == user.ID && cell.Entity.Type == models.TypePlayer {
 		cell.Entity = nil
 	}

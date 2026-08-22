@@ -3,6 +3,7 @@ package network
 import (
 	"encoding/json"
 
+	// "backend/commands"
 	"backend/commands"
 	"backend/models"
 
@@ -31,10 +32,10 @@ func HandleCommands(gameState *models.Game, conn *websocket.Conn, user *models.U
 		switch cmd.Action {
 		case "stats":
 			commands.HandleStats(gameState, user)
-		case "gather":
-			commands.HandleGather(gameState, user)
-		case "move":
-			commands.HandleMoveVillagerTo(gameState, user, cmd.VillagerID, cmd.TargetX, cmd.TargetY)
+		// case "gather":
+		// 	commands.HandleGather(gameState, user)
+		// case "move":
+		// 	commands.HandleMoveVillagerTo(gameState, user, cmd.VillagerID, cmd.TargetX, cmd.TargetY)
 		default:
 			user.Send <- models.ServerResponse{
 				Type:    "error",

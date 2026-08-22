@@ -9,11 +9,6 @@ import (
 	"backend/models"
 )
 
-type point struct {
-	X int
-	Y int
-}
-
 // SpawnPlayer registers a new player account and places their Castle and initial Villager.
 func SpawnPlayer(gameState *models.Game) (*models.User, error) {
 	gameState.StateMutex.Lock()
@@ -35,7 +30,7 @@ func SpawnPlayer(gameState *models.Game) (*models.User, error) {
 	gameState.NextEntityID++
 	castleEntityID := gameState.NextEntityID
 
-	gameState.WorldMap.Grid[spot.Y][spot.X].Entity = &models.Entity{
+	gameState.WorldMap.Tiles[spot.Y][spot.X].Entity = &models.Entity{
 		ID:        castleEntityID,
 		Type:      models.TypePlayer,
 		OwnerID:   userID,
