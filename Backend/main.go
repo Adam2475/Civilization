@@ -1,7 +1,9 @@
 package main
 
 import (
+	"backend/game"
 	"backend/middleware"
+	"backend/models"
 	"backend/network"
 	"log"
 
@@ -24,9 +26,11 @@ func main() {
 	// START THE NETWORK SERVER
 	////////////////////////////////
 
-	if err := network.StartServer(db); err != nil {
-		log.Fatal(err)
-	}
+	gameState := game.SetupGame()
+
+	// Start the server in a listener goroutine
+	network.StartServer(gameState, ":8080")
+	models.NewMap(10, 10)
 
 	//////////////
 	// MAIN LOOP

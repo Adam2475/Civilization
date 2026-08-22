@@ -11,9 +11,9 @@ const (
 )
 
 type Entity struct {
-	ID   int
-	Type EntityType
-	// OwnerID        int
-	// ResourceAmount int
-	// Inventory      Resources
+	ID             int
+	Type           EntityType
+	OwnerID        int
+	ResourceAmount int
+	Inventory      Resources
 }

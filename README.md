@@ -12,20 +12,8 @@ Easy Networking: A Docker container for NGINX can automatically resolve other co
 
 - docker compose up -d --build
 
-# show running services
-docker compose ps
-
-# follow logs for quick errors (ctrl+C to stop)
-docker compose logs -f db gateway backend
-
-# check DB health and created tables
-docker compose exec db psql -U postgres -d mydb -c "SELECT tablename FROM pg_tables WHERE schemaname='public';"
-
-# if you exposed the DB to host, you can also connect from host:
-psql "host=localhost port=5432 user=postgres dbname=mydb password=secret" -c "SELECT count(*) FROM users;"
-
-# test backend API
-curl http://localhost:8080/api/users
+Test backend API
+- curl http://localhost:8080/api/users
 
 ### Structure
 
@@ -34,6 +22,15 @@ curl http://localhost:8080/api/users
             - Backend
             |
 - Gateway---- Database
+
+### Threading
+
+- Main Thread ---> Connection listener
+                            |
+                            |
+                        -----------
+                        |         |
+                    client       client
 
 ### Models
 

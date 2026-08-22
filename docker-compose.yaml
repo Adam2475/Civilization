@@ -8,6 +8,9 @@ services:
     depends_on:
       - frontend
       - backend
+    networks:
+      - app-network
+
   db:
     build:
       context: ./Database
@@ -25,6 +28,8 @@ services:
       timeout: 5s
       retries: 5
     restart: unless-stopped
+    networks:
+      - app-network
 
   backend:
     image: golang:1.26.1
@@ -42,17 +47,25 @@ services:
       DB_PASSWORD: secret
     depends_on:
       - db
+    networks:
+      - app-network
 
   frontend:
     image: node:20-alpine
     working_dir: /app
     volumes:
       - ./Frontend:/app
-    command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5173"
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 4200"
     ports:
-      - "5173:5173"
+      - "4200:4200"
     depends_on:
       - backend
+    networks:
+      - app-network
 
 volumes:
     pgdata:
+
+networks:
+  app-network:
+    driver: bridge
