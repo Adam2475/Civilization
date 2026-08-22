@@ -13,7 +13,7 @@ export class MapRenderer {
   };
 
   private materials = {
-    tile: new THREE.MeshLambertMaterial({ color: 0x334155 }),
+    tile: new THREE.MeshLambertMaterial({ color: 0x37662c }),
   };
 
   constructor(scene: THREE.Scene, assetLoader: AssetLoader) {
@@ -30,7 +30,7 @@ export class MapRenderer {
       for (let z = 0; z < size; z++) {
         const isOffset = (x + z) % 2 === 0;
         const material = isOffset 
-          ? new THREE.MeshLambertMaterial({ color: 0x1e293b }) 
+          ? new THREE.MeshLambertMaterial({ color:  0x36662c  }) 
           : this.materials.tile;
 
         const tileMesh = new THREE.Mesh(this.geometries.tile, material);

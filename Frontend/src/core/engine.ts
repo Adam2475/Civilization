@@ -61,8 +61,7 @@ export class GameEngine {
       0.1, 1000
     );
 
-    this.cameraTarget.set(50, 0, 50);
-    this.camera.position.set(50, 30, 50);
+    this.camera.position.set(20, 20, 20);
     this.camera.lookAt(this.cameraTarget);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });

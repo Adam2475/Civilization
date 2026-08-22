@@ -65,19 +65,41 @@ export class UnitRenderer {
 
   public interpolatePositions() {
     const lerpFactor = 0.15;
+    const rotationSpeed = 0.20; // Velocità di rotazione (più è alto, più ruota velocemente)
 
     for (const [, unit] of this.units.entries()) {
+      const currentX = unit.mesh.position.x;
+      const currentZ = unit.mesh.position.z;
+
+      // Spostamento della posizione
       unit.mesh.position.x = THREE.MathUtils.lerp(
-        unit.mesh.position.x,
+        currentX,
         unit.targetX,
         lerpFactor
       );
 
       unit.mesh.position.z = THREE.MathUtils.lerp(
-        unit.mesh.position.z,
+        currentZ,
         unit.targetY,
         lerpFactor
       );
+
+      // Calcolo della direzione di movimento rispetto al target logico
+      const dx = unit.targetX - unit.mesh.position.x;
+      const dz = unit.targetY - unit.mesh.position.z;
+
+      // Applichiamo la rotazione solo se l'unità si sta muovendo in modo significativo
+      if (Math.abs(dx) > 0.02 || Math.abs(dz) > 0.02) {
+        // Calcola l'angolo target sull'asse Y (nota: a seconda dell'orientamento del modello originale, 
+        // potrebbe essere necessario sommare un offset come Math.PI o Math.PI / 2)
+        const targetAngle = Math.atan2(dx, dz);
+
+        // Risolve il problema del passaggio diretto 0-360 gradi calcolando la differenza minima
+        let angleDiff = targetAngle - unit.mesh.rotation.y;
+        angleDiff = Math.atan2(Math.sin(angleDiff), Math.cos(angleDiff));
+
+        unit.mesh.rotation.y += angleDiff * rotationSpeed;
+      }
     }
   }
 }
