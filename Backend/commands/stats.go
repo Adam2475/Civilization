@@ -9,7 +9,7 @@ func HandleStats(gameState *models.Game, user *models.User) {
 	gameState.StateMutex.Unlock()
 
 	user.Send <- models.ServerResponse{
-		Type: "stats",
-		Data: stats,
+		Type:    "stats",
+		Payload: stats,
 	}
 }

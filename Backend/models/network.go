@@ -10,6 +10,6 @@ type ClientCommand struct {
 
 // ServerResponse represents a JSON message sent from the server back to the player.
 type ServerResponse struct {
-	Type string      `json:"type"`
-	Data interface{} `json:"data"`
+	Type    string      `json:"type"`
+	Payload interface{} `json:"payload"`
 }

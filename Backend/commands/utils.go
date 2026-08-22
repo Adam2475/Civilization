@@ -46,10 +46,10 @@ func ExecuteGather(gameState *models.Game, user *models.User, resource *models.E
 
 	if resource.Type == models.TypeTree {
 		user.Wallet.Wood += harvestAmount
-		user.Send <- models.ServerResponse{Type: "system", Data: fmt.Sprintf("Gathered %d Wood!", harvestAmount)}
+		user.Send <- models.ServerResponse{Type: "system", Payload: fmt.Sprintf("Gathered %d Wood!", harvestAmount)}
 	} else if resource.Type == models.TypeRock {
 		user.Wallet.Stone += harvestAmount
-		user.Send <- models.ServerResponse{Type: "system", Data: fmt.Sprintf("Gathered %d Stone!", harvestAmount)}
+		user.Send <- models.ServerResponse{Type: "system", Payload: fmt.Sprintf("Gathered %d Stone!", harvestAmount)}
 	}
 
 	resource.ResourceAmount -= harvestAmount

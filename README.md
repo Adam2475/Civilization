@@ -44,6 +44,8 @@ Entity (abstract) -------- Buildings
                     |
                     |------ Resources
 
+### Renderer
+
 ### notes
 
 Proxying means: forwarding requests from one server to another

@@ -14,20 +14,20 @@ func HandleMoveVillagerTo(gameState *models.Game, user *models.User, villagerID 
 
 	// 1. Validate target tile using the external utils function
 	if errMsg := ValidateTargetTile(gameState.WorldMap, targetX, targetY); errMsg != "" {
-		user.Send <- models.ServerResponse{Type: "error", Data: errMsg}
+		user.Send <- models.ServerResponse{Type: "error", Payload: errMsg}
 		return
 	}
 
 	// 2. Find the villager on the map grid
 	foundVillager, vX, vY := FindEntityOnMap(gameState.WorldMap, models.TypeVillager, villagerID)
 	if foundVillager == nil {
-		user.Send <- models.ServerResponse{Type: "error", Data: "Selected villager not found."}
+		user.Send <- models.ServerResponse{Type: "error", Payload: "Selected villager not found."}
 		return
 	}
 
 	// 3. Security Check: Ensure the player owns this specific villager
 	if foundVillager.OwnerID != user.ID {
-		user.Send <- models.ServerResponse{Type: "error", Data: "Unauthorized: You do not own this villager."}
+		user.Send <- models.ServerResponse{Type: "error", Payload: "Unauthorized: You do not own this villager."}
 		return
 	}
 
@@ -51,7 +51,7 @@ func HandleMoveVillagerTo(gameState *models.Game, user *models.User, villagerID 
 			}
 		}
 		if !foundSpot {
-			user.Send <- models.ServerResponse{Type: "error", Data: "Resource is completely surrounded."}
+			user.Send <- models.ServerResponse{Type: "error", Payload: "Resource is completely surrounded."}
 			return
 		}
 	}
@@ -65,7 +65,7 @@ func HandleMoveVillagerTo(gameState *models.Game, user *models.User, villagerID 
 	// 5. Delegate path calculation to the AI package
 	path := ai.FindPath(gameState.WorldMap, vX, vY, pathTargetX, pathTargetY)
 	if len(path) == 0 {
-		user.Send <- models.ServerResponse{Type: "error", Data: "No valid path to target location."}
+		user.Send <- models.ServerResponse{Type: "error", Payload: "No valid path to target location."}
 		return
 	}
 
@@ -74,7 +74,7 @@ func HandleMoveVillagerTo(gameState *models.Game, user *models.User, villagerID 
 
 	// Ensure the immediate next step tile is empty
 	if gameState.WorldMap.Grid[nextStep.Y][nextStep.X].Entity != nil {
-		user.Send <- models.ServerResponse{Type: "error", Data: "Path is blocked."}
+		user.Send <- models.ServerResponse{Type: "error", Payload: "Path is blocked."}
 		return
 	}
 
@@ -86,8 +86,8 @@ func HandleMoveVillagerTo(gameState *models.Game, user *models.User, villagerID 
 	oldCell.Entity = nil
 
 	user.Send <- models.ServerResponse{
-		Type: "system",
-		Data: fmt.Sprintf("Villager %d stepped toward target.", villagerID),
+		Type:    "system",
+		Payload: fmt.Sprintf("Villager %d stepped toward target.", villagerID),
 	}
 
 	// 7. Check if after this step we are adjacent to a resource and harvest it via external utility

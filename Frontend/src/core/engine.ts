@@ -53,7 +53,7 @@ export class GameEngine {
     this.scene.background = new THREE.Color(0x0f172a);
 
     const aspect = window.innerWidth / window.innerHeight;
-    const frustumSize = 15;
+    const frustumSize = 30; // wider zoomed-out view
 
     this.camera = new THREE.OrthographicCamera(
       -frustumSize * aspect, frustumSize * aspect,
@@ -61,7 +61,8 @@ export class GameEngine {
       0.1, 1000
     );
 
-    this.camera.position.set(20, 20, 20);
+    this.cameraTarget.set(50, 0, 50);
+    this.camera.position.set(50, 30, 50);
     this.camera.lookAt(this.cameraTarget);
 
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
@@ -112,6 +113,11 @@ export class GameEngine {
     const centerZ = sectorY + size / 2;
 
     this.focusCameraOn(centerX, centerZ);
+
+    // Inizializza o disegna il terreno basandoti sui dati del settore
+    if (this.mapRenderer && typeof (this.mapRenderer as any).initMap === 'function') {
+      (this.mapRenderer as any).initMap(data.sector);
+    }
   }
 
   public focusCameraOn(x: number, z: number) {

@@ -21,8 +21,8 @@ func HandleCommands(gameState *models.Game, conn *websocket.Conn, user *models.U
 		// Parse incoming JSON commands from the web client
 		if err := json.Unmarshal(payload, &cmd); err != nil {
 			user.Send <- models.ServerResponse{
-				Type: "error",
-				Data: "Invalid command format. Expected JSON.",
+				Type:    "error",
+				Payload: "Invalid command format. Expected JSON.",
 			}
 			continue
 		}
@@ -37,8 +37,8 @@ func HandleCommands(gameState *models.Game, conn *websocket.Conn, user *models.U
 			commands.HandleMoveVillagerTo(gameState, user, cmd.VillagerID, cmd.TargetX, cmd.TargetY)
 		default:
 			user.Send <- models.ServerResponse{
-				Type: "error",
-				Data: "Unknown command action: " + cmd.Action,
+				Type:    "error",
+				Payload: "Unknown command action: " + cmd.Action,
 			}
 		}
 	}

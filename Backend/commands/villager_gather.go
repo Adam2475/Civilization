@@ -13,7 +13,7 @@ func HandleVillagerGather(gameState *models.Game, user *models.User) {
 	// and move resources into villager.Inventory.Wood / Stone.
 
 	user.Send <- models.ServerResponse{
-		Type: "system",
-		Data: "Villager command executed.",
+		Type:    "system",
+		Payload: "Villager command executed.",
 	}
 }

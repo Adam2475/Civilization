@@ -53,8 +53,8 @@ services:
       test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
       interval: 3s
       timeout: 3s
-      retries: 10
-      start_period: 60s
+      retries: 20
+      start_period: 120s
 
   frontend:
     image: node:20-alpine

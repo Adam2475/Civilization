@@ -76,11 +76,11 @@ func HandleGather(gameState *models.Game, user *models.User) {
 		if gatheredStone > 0 {
 			msg += fmt.Sprintf("%d Stone ", gatheredStone)
 		}
-		user.Send <- models.ServerResponse{Type: "system", Data: msg}
+		user.Send <- models.ServerResponse{Type: "system", Payload: msg}
 	} else {
 		user.Send <- models.ServerResponse{
-			Type: "error",
-			Data: "Nothing to gather nearby. Move next to a tree [🌲] or rock [🪨].",
+			Type:    "error",
+			Payload: "Nothing to gather nearby. Move next to a tree [🌲] or rock [🪨].",
 		}
 	}
 }
