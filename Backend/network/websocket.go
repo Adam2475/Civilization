@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"backend/debug"
+	"backend/endpoints"
 	"backend/game"
 	"backend/models"
 
@@ -23,6 +24,9 @@ func StartServer(gameState *models.Game, port string) {
 	// ---> NEW: Serve static frontend files from the "public" folder <---
 	fs := http.FileServer(http.Dir("./public"))
 	http.Handle("/", fs)
+
+	// Nuova rotta dedicata per l'health check di Docker
+	http.HandleFunc("/health", endpoints.HealthCheckHandler)
 
 	http.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		handleConnection(gameState, w, r)
