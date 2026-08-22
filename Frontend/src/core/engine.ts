@@ -102,11 +102,20 @@ export class GameEngine {
     });
   }
 
-  private onServerInit(data: any) {
+private onServerInit(data: any) {
     console.log("Inizializzazione mappa ricevuta:", data);
-    const sectorX = data.sector.x_offset;
-    const sectorY = data.sector.y_offset;
-    const size = data.sector.size;
+    
+    // Estraiamo il payload (supportando sia se arriva già spacchettato sia se è nel formato ServerResponse)
+    const payload = data.payload || data;
+    
+    if (!payload || !payload.sector) {
+      console.error("Dati del settore non trovati nel pacchetto di init:", data);
+      return;
+    }
+
+    const sectorX = payload.sector.x_offset;
+    const sectorY = payload.sector.y_offset;
+    const size = payload.sector.size;
 
     const centerX = sectorX + size / 2;
     const centerZ = sectorY + size / 2;
@@ -115,7 +124,7 @@ export class GameEngine {
 
     // Inizializza o disegna il terreno basandoti sui dati del settore
     if (this.mapRenderer && typeof (this.mapRenderer as any).initMap === 'function') {
-      (this.mapRenderer as any).initMap(data.sector);
+      (this.mapRenderer as any).initMap(payload.sector);
     }
   }
 

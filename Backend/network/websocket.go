@@ -58,7 +58,6 @@ func handleConnection(gameState *models.Game, w http.ResponseWriter, r *http.Req
 	debug.LogGameState(gameState, "PLAYER_JOINED")
 
 	// ---> NEW: Start the Write Pump Goroutine <---
-	// This sits in the background and safely writes everything in the channel to the WebSocket
 	go func() {
 		for msg := range newUser.Send {
 			if err := conn.WriteJSON(msg); err != nil {
@@ -67,18 +66,31 @@ func handleConnection(gameState *models.Game, w http.ResponseWriter, r *http.Req
 		}
 	}()
 
+	sectorSize := 20
+	// xOffset := newUser.X - (sectorSize / 2)
+	// yOffset := newUser.Y - (sectorSize / 2)
+
+	initPayload := models.ServerResponse{
+		Type: "INIT_MAP", // <-- Allineato con il frontend
+		Payload: map[string]interface{}{
+			"player_id": newUser.ID,
+			"sector": map[string]interface{}{
+				"x_offset": 0,
+				"y_offset": 0,
+				"size":     sectorSize,
+			},
+		},
+	}
+	newUser.Send <- initPayload
+
 	defer func() {
 		game.DespawnPlayer(gameState, newUser)
-		close(newUser.Send) // ---> NEW: Stop the write pump
+		close(newUser.Send)
 		conn.Close()
 		log.Printf("<<< PLAYER DISCONNECTED! ID: %d <<<", newUser.ID)
 		debug.LogGameState(gameState, "PLAYER_LEFT")
 	}()
 
-	// ciclo di lettura bloccante per la goroutine
-
-	////////////////////////////////////
-	// Command Router (The Read Loop) //
-	////////////////////////////////////
+	// Command Router (The Read Loop)
 	HandleCommands(gameState, conn, newUser)
 }

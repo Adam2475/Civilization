@@ -68,8 +68,8 @@ func FindPath(grid *models.Map, start, end models.Point) []models.Point {
 
 	// Direzioni possibili: 8 direzioni (ortogonali + diagonali)
 	dirs := []models.Point{
-		{0, 1}, {1, 0}, {0, -1}, {-1, 0},
-		{1, 1}, {1, -1}, {-1, 1}, {-1, -1},
+		{X: 0, Y: 1}, {X: 1, Y: 0}, {X: 0, Y: -1}, {X: -1, Y: 0},
+		{X: 1, Y: 1}, {X: 1, Y: -1}, {X: -1, Y: 1}, {X: -1, Y: -1},
 	}
 
 	for openSet.Len() > 0 {

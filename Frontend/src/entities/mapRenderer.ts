@@ -6,6 +6,7 @@ export class MapRenderer {
   private scene: THREE.Scene;
   private assetLoader: AssetLoader;
   private renderedEntities: Map<number, THREE.Object3D> = new Map();
+  private terrainGroup: THREE.Group | null = null;
 
   // Manteniamo le geometrie di base solo per il reticolo del terreno
   private geometries = {
@@ -19,27 +20,55 @@ export class MapRenderer {
   constructor(scene: THREE.Scene, assetLoader: AssetLoader) {
     this.scene = scene;
     this.assetLoader = assetLoader;
-    this.generateVisualTerrain();
+    // this.generateVisualTerrain();
   }
 
-  private generateVisualTerrain() {
-    const size = 20;
-    const tileGroup = new THREE.Group();
+  // private generateVisualTerrain() {
+  //   const size = 20;
+  //   const tileGroup = new THREE.Group();
 
-    for (let x = 0; x < size; x++) {
-      for (let z = 0; z < size; z++) {
+  //   for (let x = 0; x < size; x++) {
+  //     for (let z = 0; z < size; z++) {
+  //       const isOffset = (x + z) % 2 === 0;
+  //       const material = isOffset 
+  //         ? new THREE.MeshLambertMaterial({ color:  0x37662c  }) 
+  //         : this.materials.tile;
+
+  //       const tileMesh = new THREE.Mesh(this.geometries.tile, material);
+  //       tileMesh.position.set(x, -0.025, z);
+  //       tileMesh.receiveShadow = true;
+  //       tileGroup.add(tileMesh);
+  //     }
+  //   }
+  //   this.scene.add(tileGroup);
+  // }
+
+  // Chiamato dal GameEngine quando riceve i dati iniziali dal server
+  public initMap(sector: { x_offset: number; y_offset: number; size: number }) {
+    if (this.terrainGroup) {
+      this.scene.remove(this.terrainGroup);
+    }
+
+    this.terrainGroup = new THREE.Group();
+    const startX = sector.x_offset;
+    const startY = sector.y_offset;
+    const size = sector.size;
+
+    for (let x = startX; x < startX + size; x++) {
+      for (let z = startY; z < startY + size; z++) {
         const isOffset = (x + z) % 2 === 0;
         const material = isOffset 
-          ? new THREE.MeshLambertMaterial({ color:  0x37662c  }) 
+          ? new THREE.MeshLambertMaterial({ color: 0x37662c }) 
           : this.materials.tile;
 
         const tileMesh = new THREE.Mesh(this.geometries.tile, material);
+        // Posiziona le tessere esattamente usando le coordinate globali del settore
         tileMesh.position.set(x, -0.025, z);
         tileMesh.receiveShadow = true;
-        tileGroup.add(tileMesh);
+        this.terrainGroup.add(tileMesh);
       }
     }
-    this.scene.add(tileGroup);
+    this.scene.add(this.terrainGroup);
   }
 
   public update(entities: EntityNetwork[]) {
