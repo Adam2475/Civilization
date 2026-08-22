@@ -53,7 +53,7 @@ export class GameEngine {
     this.scene.background = new THREE.Color(0x0f172a);
 
     const aspect = window.innerWidth / window.innerHeight;
-    const frustumSize = 30; // wider zoomed-out view
+    const frustumSize = 15; // wider zoomed-out view
 
     this.camera = new THREE.OrthographicCamera(
       -frustumSize * aspect, frustumSize * aspect,

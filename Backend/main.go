@@ -5,7 +5,6 @@ import (
 
 	"backend/game"
 	"backend/middleware"
-	"backend/models"
 	"backend/network"
 
 	_ "github.com/lib/pq"
@@ -26,7 +25,7 @@ func main() {
 	// SETUP GAME & MAP
 	////////////////////////////////
 	gameState := game.SetupGame()
-	models.NewMap(10, 10)
+	//models.NewMap(20, 20)
 
 	////////////////////////////////
 	// START THE NETWORK SERVER
