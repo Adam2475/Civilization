@@ -1,8 +1,8 @@
 services:
   gateway:
-    build:
-      context: ./Gateway
-      dockerfile: Dockerfile
+    image: nginx:alpine
+    volumes:
+      - ./Gateway/conf/nginx.conf:/etc/nginx/nginx.conf:ro
     ports:
       - "80:80"
     depends_on:
@@ -12,8 +12,7 @@ services:
       - app-network
 
   db:
-    build:
-      context: ./Database
+    image: postgres:16-alpine
     environment:
       POSTGRES_DB: mydb
       POSTGRES_USER: postgres
@@ -24,7 +23,7 @@ services:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
-      interval: 10s
+      interval: 5s
       timeout: 5s
       retries: 5
     restart: unless-stopped
@@ -46,22 +45,24 @@ services:
       DB_NAME: mydb
       DB_PASSWORD: secret
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     networks:
       - app-network
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:8080/health"]
-      interval: 3s
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8080/health || exit 1"]
+      interval: 5s
       timeout: 3s
-      retries: 20
-      start_period: 120s
+      retries: 10
+      start_period: 10s
 
   frontend:
     image: node:20-alpine
     working_dir: /app
     volumes:
       - ./Frontend:/app
-    command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 4200"
+      - /app/node_modules # Volume anonimo: impedisce i conflitti di scrittura con l'host
+    command: sh -c "npm install && npm run start -- --host 0.0.0.0 --port 4200 --disable-host-check"
     ports:
       - "4200:4200"
     depends_on:
@@ -71,8 +72,10 @@ services:
       - app-network
 
 volumes:
-    pgdata:
+  pgdata:
 
 networks:
   app-network:
     driver: bridge
+    driver_opts:
+      com.docker.network.driver.mtu: "1350"

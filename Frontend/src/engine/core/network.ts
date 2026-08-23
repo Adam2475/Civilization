@@ -41,7 +41,14 @@ export class NetworkManager {
 
   private connect() {
     const protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${protocol}//${window.location.host}/ws`;
+    let host = window.location.host;
+
+    // Se stiamo lavorando direttamente sulla porta 4200, indirizziamo il websocket alla 8080 del backend
+    if (host.includes(':4200')) {
+      host = host.replace(':4200', ':8080');
+    }
+
+    const wsUrl = `${protocol}//${host}/ws`;
 
     console.log(`Connessione in corso al server di gioco: ${wsUrl}`);
     this.socket = new WebSocket(wsUrl);

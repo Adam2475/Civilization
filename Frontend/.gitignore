@@ -2,3 +2,29 @@ node_modules/
 .npm/
 .pnpm-store/
 .DS_Store
+
+# File temporanei e di ambiente
+.env
+.env.local
+
+# Cartelle di dipendenze e compilazione locali di Angular
+/dist
+/tmp
+/out-dist
+/.angular
+/node_modules
+
+# File di log di sistema e di npm
+npm-debug.log
+yarn-error.log
+pnpm-debug.log
+lerna-debug.log
+
+# Configurazioni locali dell'editor / IDE
+.idea/
+.vscode/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?

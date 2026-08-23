@@ -1,9 +1,3 @@
-/*
- * Gestisce i calcoli di prossimità geometrica e di navigazione sulla griglia di gioco.
- * Include algoritmi di ricerca per i depositi più vicini e per la ricerca di tile libere
- * adiacenti ad entità o strutture di costruzione ingombranti.
- */
-
 package commands
 
 import (
@@ -12,11 +6,11 @@ import (
 	"backend/models"
 )
 
-func (gl *GameLoop) findNearestStorage(vx, vy float32, ownerID uint32) (*models.Building, bool) {
+func FindNearestStorage(gameState *models.Game, vx, vy float32, ownerID uint32) (*models.Building, bool) {
 	var bestBuilding *models.Building
 	bestDist := math.MaxFloat64
 
-	for _, b := range gl.state.Buildings {
+	for _, b := range gameState.Buildings {
 		if b.OwnerID == ownerID && (b.Type == "town_center" || b.Type == "storage") {
 			centerX := float64(b.X) + float64(b.Width)/2.0
 			centerY := float64(b.Y) + float64(b.Height)/2.0
@@ -38,7 +32,7 @@ func (gl *GameLoop) findNearestStorage(vx, vy float32, ownerID uint32) (*models.
 	return nil, false
 }
 
-func (gl *GameLoop) findAdjacentWalkableTile(startX, startY, targetX, targetY int) (int, int, bool) {
+func FindAdjacentWalkableTile(gameState *models.Game, startX, startY, targetX, targetY int) (int, int, bool) {
 	dirs := [][2]int{
 		{0, 1}, {1, 0}, {0, -1}, {-1, 0},
 		{1, 1}, {1, -1}, {-1, 1}, {-1, -1},
@@ -50,7 +44,7 @@ func (gl *GameLoop) findAdjacentWalkableTile(startX, startY, targetX, targetY in
 
 	for _, d := range dirs {
 		nx, ny := targetX+d[0], targetY+d[1]
-		tile, err := gl.state.Grid.GetTile(nx, ny)
+		tile, err := gameState.WorldMap.GetTile(nx, ny)
 		if err == nil && tile.Walkable {
 			dx := float64(nx - startX)
 			dy := float64(ny - startY)
@@ -66,7 +60,7 @@ func (gl *GameLoop) findAdjacentWalkableTile(startX, startY, targetX, targetY in
 	return bestX, bestY, found
 }
 
-func (gl *GameLoop) findAdjacentWalkableBuildingTile(startX, startY int, b *models.Building) (int, int, bool) {
+func FindAdjacentWalkableBuildingTile(gameState *models.Game, startX, startY int, b *models.Building) (int, int, bool) {
 	bestX, bestY := -1, -1
 	bestDist := math.MaxFloat64
 	found := false
@@ -74,7 +68,7 @@ func (gl *GameLoop) findAdjacentWalkableBuildingTile(startX, startY int, b *mode
 	for x := b.X - 1; x <= b.X+b.Width; x++ {
 		for y := b.Y - 1; y <= b.Y+b.Height; y++ {
 			if x == b.X-1 || x == b.X+b.Width || y == b.Y-1 || y == b.Y+b.Height {
-				tile, err := gl.state.Grid.GetTile(x, y)
+				tile, err := gameState.WorldMap.GetTile(x, y)
 				if err == nil && tile.Walkable {
 					dx := float64(x - startX)
 					dy := float64(y - startY)

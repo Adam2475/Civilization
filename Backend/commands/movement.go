@@ -1,9 +1,3 @@
-/*
- * Gestisce la fisica dello spostamento logico dei villici sulla griglia bidimensionale.
- * Calcola i vettori di movimento asse per asse a partire dalla velocità dell'unità,
- * si occupa dell'aggiornamento dello stato delle tile e gestisce la transizione di stato all'arrivo.
- */
-
 package commands
 
 import (
@@ -12,7 +6,7 @@ import (
 	"backend/models"
 )
 
-func (gl *GameLoop) updateVillagerMovement(v *models.Villager) {
+func UpdateVillagerMovement(gameState *models.Game, v *models.Villager) {
 	if v.State != "moving" || len(v.Path) == 0 {
 		return
 	}
@@ -25,45 +19,45 @@ func (gl *GameLoop) updateVillagerMovement(v *models.Villager) {
 	dy := targetY - v.Y
 	distance := float32(math.Sqrt(float64(dx*dx + dy*dy)))
 
-	stepX, stepY := gl.calculateMovementStep(dx, dy, distance, v.Speed)
+	stepX, stepY := calculateMovementStep(dx, dy, distance, v.Speed)
 
-	v.X = gl.applyMovementAxis(v.X, targetX, dx, stepX)
-	v.Y = gl.applyMovementAxis(v.Y, targetY, dy, stepY)
+	v.X = applyMovementAxis(v.X, targetX, dx, stepX)
+	v.Y = applyMovementAxis(v.Y, targetY, dy, stepY)
 
 	if v.X == targetX && v.Y == targetY {
-		gl.handleNodeArrival(v, targetX, targetY)
+		handleNodeArrival(gameState, v, targetX, targetY)
 	}
 }
 
-func (gl *GameLoop) calculateMovementStep(dx, dy, distance, speed float32) (float32, float32) {
+func calculateMovementStep(dx, dy, distance, speed float32) (float32, float32) {
 	if distance <= 0 {
 		return 0, 0
 	}
 	return (dx / distance) * speed, (dy / distance) * speed
 }
 
-func (gl *GameLoop) applyMovementAxis(current, target, delta, step float32) float32 {
+func applyMovementAxis(current, target, delta, step float32) float32 {
 	if abs(delta) <= abs(step) {
 		return target
 	}
 	return current + step
 }
 
-func (gl *GameLoop) handleNodeArrival(v *models.Villager, targetX, targetY float32) {
-	gl.state.Grid.FreeTile(v.TargetX, v.TargetY)
+func handleNodeArrival(gameState *models.Game, v *models.Villager, targetX, targetY float32) {
+	gameState.WorldMap.FreeTile(v.TargetX, v.TargetY)
 	v.TargetX = int(targetX)
 	v.TargetY = int(targetY)
-	gl.state.Grid.OccupyTile(v.TargetX, v.TargetY, v.ID, "unit", true)
+	gameState.WorldMap.OccupyTile(v.TargetX, v.TargetY, v.ID, "villager", true)
 	v.Path = v.Path[1:]
 
 	if len(v.Path) == 0 {
-		gl.transitionAfterMovement(v)
+		transitionAfterMovement(gameState, v)
 	}
 }
 
-func (gl *GameLoop) transitionAfterMovement(v *models.Villager) {
+func transitionAfterMovement(gameState *models.Game, v *models.Villager) {
 	if v.TargetStorageID != 0 {
-		gl.depositResources(v)
+		DepositResources(gameState, v)
 	} else if v.TargetResourceID != 0 {
 		v.State = "gathering"
 	} else {

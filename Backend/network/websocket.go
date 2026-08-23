@@ -21,11 +21,9 @@ var upgrader = websocket.Upgrader{
 }
 
 func StartServer(gameState *models.Game, port string) {
-	// ---> NEW: Serve static frontend files from the "public" folder <---
 	fs := http.FileServer(http.Dir("./public"))
 	http.Handle("/", fs)
 
-	// Nuova rotta dedicata per l'health check di Docker
 	http.HandleFunc("/health", endpoints.HealthCheckHandler)
 
 	http.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
@@ -46,7 +44,6 @@ func handleConnection(gameState *models.Game, w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	// 1. Delegate the spawn logic to the game package
 	newUser, err := game.SpawnPlayer(gameState)
 	if err != nil {
 		log.Println("Connection rejected:", err)
@@ -54,10 +51,9 @@ func handleConnection(gameState *models.Game, w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	log.Printf(">>> NEW PLAYER CONNECTED! ID: %d Spawned randomly at (%d, %d) <<<", newUser.ID, newUser.X, newUser.Y)
+	log.Printf(">>> NEW PLAYER CONNECTED! ID: %d <<<", newUser.ID)
 	debug.LogGameState(gameState, "PLAYER_JOINED")
 
-	// ---> NEW: Start the Write Pump Goroutine <---
 	go func() {
 		for msg := range newUser.Send {
 			if err := conn.WriteJSON(msg); err != nil {
@@ -66,18 +62,19 @@ func handleConnection(gameState *models.Game, w http.ResponseWriter, r *http.Req
 		}
 	}()
 
-	//sectorSize := 20
-	// xOffset := newUser.X - (sectorSize / 2)
-	// yOffset := newUser.Y - (sectorSize / 2)
+	// Otteniamo il settore corretto associato al giocatore
+	gameState.StateMutex.RLock()
+	player := gameState.Players[uint32(newUser.ID)]
+	gameState.StateMutex.RUnlock()
 
 	initPayload := models.ServerResponse{
-		Type: "INIT_MAP", // <-- Allineato con il frontend
+		Type: "INIT_MAP",
 		Payload: map[string]interface{}{
 			"player_id": newUser.ID,
 			"sector": map[string]interface{}{
-				"x_offset": 0,
-				"y_offset": 0,
-				"size":     gameState.WorldMap.Width,
+				"x_offset": player.SectorX,
+				"y_offset": player.SectorY,
+				"size":     gameState.SectorSize,
 			},
 		},
 	}
@@ -91,6 +88,5 @@ func handleConnection(gameState *models.Game, w http.ResponseWriter, r *http.Req
 		debug.LogGameState(gameState, "PLAYER_LEFT")
 	}()
 
-	// Command Router (The Read Loop)
 	HandleCommands(gameState, conn, newUser)
 }

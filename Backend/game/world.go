@@ -7,32 +7,28 @@ import (
 	"backend/models"
 )
 
-// SeedEntities populates the map with trees and rocks using the centralized Entity ID tracker.
 func SeedEntities(gameState *models.Game) {
 	m := gameState.WorldMap
 	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 
 	for y := 0; y < m.Height; y++ {
 		for x := 0; x < m.Width; x++ {
-			// Skip if tile is already occupied
-			if m.Tiles[y][x].Entity != nil {
+			tile, err := m.GetTile(x, y)
+			if err != nil || tile.EntityID != 0 {
 				continue
 			}
 
-			if rng.Float32() < 0.15 {
-				gameState.NextEntityID++
-				m.Tiles[y][x].Entity = &models.Entity{
-					ID:             gameState.NextEntityID, // Sequential Entity ID
-					Type:           models.TypeTree,
-					ResourceAmount: rng.Intn(40) + 10,
-				}
-			} else if rng.Float32() < 0.05 {
-				gameState.NextEntityID++
-				m.Tiles[y][x].Entity = &models.Entity{
-					ID:             gameState.NextEntityID, // Sequential Entity ID
-					Type:           models.TypeRock,
-					ResourceAmount: rng.Intn(90) + 10,
-				}
+			// Distribuzione casuale delle risorse naturali
+			if rng.Float32() < 0.12 {
+				rID := gameState.GenerateUniqueID()
+				res := models.NewResource(rID, models.Tree, x, y)
+				gameState.Resources[rID] = res
+				m.OccupyTile(x, y, rID, "tree", false)
+			} else if rng.Float32() < 0.03 {
+				rID := gameState.GenerateUniqueID()
+				res := models.NewResource(rID, models.Stone, x, y)
+				gameState.Resources[rID] = res
+				m.OccupyTile(x, y, rID, "stone", false)
 			}
 		}
 	}

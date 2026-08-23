@@ -1,13 +1,13 @@
 package game
 
 import (
+	"backend/commands"
 	"backend/models"
 	"backend/rendering"
 	"log"
 	"time"
 )
 
-// RunGameLoop gestisce il ciclo principale di gioco a tick rate costante
 func RunGameLoop(gameState *models.Game) {
 	tickRate := 100 * time.Millisecond
 	ticker := time.NewTicker(tickRate)
@@ -16,29 +16,48 @@ func RunGameLoop(gameState *models.Game) {
 	log.Println("Game loop avviato.")
 
 	for range ticker.C {
-		gameState.Tick++
-
-		// Creiamo il payload con lo stato attuale del tick e delle entità
-		payload := map[string]any{
-			"tick": gameState.Tick,
-			"map": map[string]any{
-				"width":  gameState.WorldMap.Width,
-				"height": gameState.WorldMap.Height,
-			},
-			"entities": rendering.ExtractEntitiesForRenderer(gameState),
+		gameState.StateMutex.Lock()
+		
+		// 1. Aggiorna lo stato fisico e logico di ogni villico ad ogni tick
+		for _, v := range gameState.Villagers {
+			commands.UpdateVillagerMovement(gameState, v)
+			commands.UpdateVillagerGathering(gameState, v)
 		}
 
-		// Inviamo il GAME_TICK a tutti gli utenti connessi (usando correttamente la variabile payload)
+		gameState.Tick++
+
+		// Estrai lo stato delle entità per il rendering
+		entities := rendering.ExtractEntitiesForRenderer(gameState)
+		gameState.StateMutex.Unlock()
+
+		payload := map[string]any{
+			"tick":     gameState.Tick,
+			"entities": entities,
+		}
+
+		// Invia lo stato aggiornato a tutti gli utenti attivi
 		for _, user := range gameState.Users {
 			user.Send <- models.ServerResponse{
 				Type:    "GAME_TICK",
 				Payload: payload,
 			}
-		}
 
-		/////////////////
-		// UPDATE PHASE
-		/////////////////
-		// game.Update(gameState)
+			// Invia l'aggiornamento economico dell'HUD di gioco
+			gameState.StateMutex.RLock()
+			player, exists := gameState.Players[uint32(user.ID)]
+			gameState.StateMutex.RUnlock()
+			
+			if exists {
+				user.Send <- models.ServerResponse{
+					Type: "RESOURCES_UPDATE",
+					Payload: map[string]any{
+						"wood":  player.Wood,
+						"food":  player.Food,
+						"gold":  player.Gold,
+						"stone": player.Stone,
+					},
+				}
+			}
+		}
 	}
 }
