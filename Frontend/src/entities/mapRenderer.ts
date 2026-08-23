@@ -97,8 +97,10 @@ export class MapRenderer {
 
     switch (ent.type) {
       case 'town_center':
+      case 'townhall':
+      case 'player':
+      case '1': // Nel caso in cui il backend invii l'enum numerico (TypePlayer = 1)
         model = this.assetLoader.getClone('townCenter');
-        // Centratura logica per ingombro 3x3 celle
         model.position.set(ent.current_x + 1, 0, ent.current_y + 1);
         break;
 
