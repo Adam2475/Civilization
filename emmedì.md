@@ -1,962 +1,350 @@
-È comprensibile lo sconcerto: il progetto ha subìto una frammentazione critica in cui diverse strutture dati e logiche di simulazione si sono scollegate, rendendo il gioco non funzionante.
 
-### Cosa è successo nel dettaglio (L'origine del problema)
-Il tuo collega ha diviso il progetto in diversi package (`commands`, `models`, `game`), ma nel farlo ha commesso tre errori strutturali gravi:
-1. **Sdoppiamento dello Stato del Gioco:** Ha creato due modelli paralleli che non si parlano. Da un lato c'è lo stato `models.Game` (usato in `main.go`, `game/loop.go` e `network/websocket.go`) che gestisce solo le connessioni di rete e una griglia di entità generiche (`models.Entity`). Dall'altro c'è `commands.GameState` (il vero motore RTS ereditato dal tuo codice, contenente le mappe di villici, risorse e strutture), che però **non viene mai inizializzato né aggiornato**.
-2. **Ciclo di Simulazione Spento:** Il ciclo principale in `game/loop.go` si limita a mandare un tick vuoto senza mai chiamare la fisica di movimento delle unità (`updateVillagerMovement`) o di raccolta (`updateVillagerGathering`).
-3. **Logica dei Comandi Assente:** Il file `router.go` del WebSocket aspetta una struttura generica chiamata `ClientCommand` (con un'azione "stats"), ignorando del tutto i veri messaggi inviati dal client TypeScript come `MOVE`, `HARVEST` e `BUILD`. Inoltre, il file contenente gli ordini (`orders.go`) è stato rimosso o non importato.
+il mio collega dice che vuole separare nettamente ui e engine, la ui con tutta
+la parte angular come microservizio a parte. a questo punto dico io trhreejs
+sarebbe frontend ma forse ha senso che stia con l'engine.. esploriamo le varie
+possibilità architetturali. descrivi mostrando il comando tree e la separazione
+di container. tieni a mente le best practices e le politiche di performance
+utilizzate dai migliori
+
+===+++===
+
+
+La proposta del tuo collega di separare nettamente l'Interfaccia Utente (UI in Angular) dal Motore di Gioco (Engine 3D/Three.js) è una scelta architetturale valida, comune in progetti su larga scala per disaccoppiare lo sviluppo visuale/interattivo (HUD, menu, statistiche) dal ciclo di rendering grafico e dalla gestione degli input tridimensionali.
+
+Nell'ambito dei giochi WebGL ad alte prestazioni, tuttavia, **non è consigliabile eseguire la UI e l'Engine 3D in thread o runtime completamente isolati (come gli iframe)**, poiché la serializzazione dei dati per tenere sincronizzati elementi 3D ed elementi DOM (es. barre della vita che seguono le unità a 60fps) creerebbe un collo di bottiglia insostenibile.
+
+La best practice del settore consiste nel **separare fisicamente lo sviluppo e il build dei due moduli (creando container/microservizi distinti)**, ma permettendo loro di **eseguirsi nello stesso thread del browser a runtime**, comunicando tramite un ponte di memoria a bassissima latenza (Shared Memory Bridge / API JS diretta).
+
+Di seguito vengono analizzate le due migliori opzioni architetturali per implementare questa separazione.
 
 ---
 
-### Piano di Risoluzione
-Per rimediare a questo problema senza stravolgere la nuova impostazione a cartelle del tuo collega, riunificheremo lo stato sotto un unico modello coerente: **`models.Game`**.
+### Opzione 1: Micro-Frontend (Separazione Fisica dei Container)
 
-Elimineremo le strutture duplicate in `commands` (come `commands.GameState` e `commands.GameLoop`) e faremo operare tutte le logiche di movimento, raccolta e ordini direttamente su `models.Game`.
+In questo scenario, l'**Engine 3D** viene trattato come una libreria TypeScript pura (compilata con uno bundler veloce come Vite o Rollup), mentre la **UI Angular** è un microservizio a sé stante che importa l'Engine a runtime. 
 
-Di seguito trovi i file riscritti e corretti, pronti per essere sovrascritti.
+#### Struttura del progetto (Comando `tree`)
+
+```text
+.
+├── docker-compose.yaml
+├── Gateway
+│   └── conf
+│       └── nginx.conf
+├── Backend-Go                 <-- Microservizio 1: Stato e Simulazione (Go)
+│   ├── ai
+│   ├── commands
+│   ├── models
+│   ├── network
+│   ├── main.go
+│   └── Dockerfile
+├── Engine-3D                  <-- Microservizio 2: Core Grafico & Input (Three.js / TS)
+│   ├── src
+│   │   ├── core
+│   │   │   ├── assetLoader.ts
+│   │   │   └── network.ts
+│   │   ├── entities
+│   │   │   ├── mapRenderer.ts
+│   │   │   └── unitRenderer.ts
+│   │   └── input
+│   │       ├── buildManager.ts
+│   │       ├── dragSelector.ts
+│   │       ├── inputHandler.ts
+│   │       ├── raycaster.ts
+│   │       └── selectionManager.ts
+│   ├── vite.config.ts         <-- Compila l'engine come libreria ESM/UMD esportabile
+│   ├── package.json
+│   └── Dockerfile
+└── UI-Angular                 <-- Microservizio 3: Interfaccia Grafica HUD (Angular)
+    ├── src
+    │   ├── app
+    │   │   ├── components
+    │   │   │   ├── dashboard
+    │   │   │   ├── hud
+    │   │   │   └── unit-preview
+    │   │   ├── services
+    │   │   │   └── game-state.service.ts <-- Bridge che inizializza l'Engine-3D e scambia dati
+    │   │   ├── app.component.ts
+    │   │   └── app.config.ts
+    │   └── assets             <-- Modelli 3D e texture statiche
+    ├── package.json
+    └── Dockerfile
+```
+
+#### Flusso di Esecuzione e Comunicazione (Runtime)
+1. Il browser dell'utente richiede l'app a `http://localhost/` (Gateway).
+2. Il Gateway distribuisce la **UI-Angular** (il guscio dell'applicazione).
+3. All'avvio, l'applicazione Angular scarica dinamicamente il file JavaScript compilato dell'**Engine-3D** (servito dal container dedicato o caricato come pacchetto npm privato).
+4. `GameStateService` (Angular) crea un'istanza dell'Engine 3D passando come parametro l'ID dell'elemento HTML `<div id="canvas-container">`.
+5. L'Engine e la UI comunicano nello stesso thread tramite un pattern Observer o l'emissione di eventi JavaScript nativi (`CustomEvent`).
 
 ---
 
-### 1. Unificazione dello Stato del Gioco
-Sovrascrivi **`Backend/models/game.go`** per ospitare le strutture dati e le mappe dell'RTS:
+### Opzione 2: Monorepo con Separazione Dominio-Dati (Approccio Consigliato)
 
-```go
-package models
+Se l'obiettivo è semplificare il rilascio mantenendo la separazione dei domini logici, si può usare una struttura a Monorepo. I due progetti risiedono nello stesso repository ma in pacchetti separati, eliminando la necessità di gestire container Docker multipli per il frontend.
 
-import "sync"
-
-type Player struct {
-	ID      uint32
-	Name    string
-	Wood    int
-	Food    int
-	Gold    int
-	Stone   int
-	SectorX int
-	SectorY int
-}
-
-type Game struct {
-	StateMutex   sync.RWMutex // RWMutex per letture e scritture concorrenti sicure
-	WorldMap     *Map
-	Users        []*User
-	
-	// Mappe di simulazione RTS centralizzate
-	Players      map[uint32]*Player
-	Villagers    map[uint32]*Villager
-	Buildings    map[uint32]*Building
-	Resources    map[uint32]*Resource
-
-	NextID       int
-	NextEntityID uint32
-	Tick         int
-	SectorSize   int
-}
-
-func (g *Game) GenerateUniqueID() uint32 {
-	g.StateMutex.Lock()
-	defer g.StateMutex.Unlock()
-	g.NextEntityID++
-	return g.NextEntityID
-}
+```text
+./Frontend
+├── projects
+│   ├── graphics-engine        <-- Libreria TypeScript isolata (Zero dipendenze da Angular)
+│   │   ├── src
+│   │   │   ├── core
+│   │   │   ├── entities
+│   │   │   └── input
+│   │   └── tsconfig.lib.json
+│   └── angular-ui             <-- Applicazione Angular (HUD/Dashboard)
+│       ├── src
+│       │   └── app
+│       │       ├── components
+│       │       └── services
+│       └── tsconfig.app.json
+├── package.json
+└── angular.json
 ```
 
 ---
 
-### 2. Inizializzazione delle Mappe RTS
-Sovrascrivi **`Backend/game/init.go`** per allocare le mappe dei dati di gioco all'avvio del server:
+### Separazione dei Container in `docker-compose.yaml` (Riferito all'Opzione 1)
 
-```go
-package game
+Per rendere i due moduli microservizi indipendenti a tutti gli effetti, il file `docker-compose.yaml` viene strutturato in questo modo:
 
-import (
-	"backend/models"
-)
+```yaml
+services:
+  gateway:
+    image: nginx:alpine
+    volumes:
+      - ./Gateway/conf/nginx.conf:/etc/nginx/nginx.conf:ro
+    ports:
+      - "80:80"
+    depends_on:
+      - ui-angular
+      - engine-3d
+      - backend
+    networks:
+      - app-network
 
-func SetupGame() *models.Game {
-	// Inizializziamo una griglia 100x100 per accogliere i vari settori a spirale dei giocatori
-	gameMap := models.NewMap(100, 100)
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: mydb
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: secret
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 5
+    networks:
+      - app-network
 
-	gameState := &models.Game{
-		WorldMap:   gameMap,
-		Users:      make([]*models.User, 0),
-		Players:    make(map[uint32]*models.Player),
-		Villagers:  make(map[uint32]*models.Villager),
-		Buildings:  make(map[uint32]*models.Building),
-		Resources:  make(map[uint32]*models.Resource),
-		SectorSize: 20,
-	}
+  backend:
+    image: golang:1.26.1
+    working_dir: /app
+    volumes:
+      - ./Backend-Go:/app
+    command: sh -c "go mod tidy && go run main.go"
+    depends_on:
+      db:
+        condition: service_healthy
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 20
+      start_period: 180s
 
-	// Popola la mappa con le risorse naturali all'avvio
-	SeedEntities(gameState)
+  engine-3d:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./Engine-3D:/app
+      - /app/node_modules
+    # Compila l'engine e lo serve come asset statico tramite un server di sviluppo leggero
+    command: sh -c "npm install && npm run dev -- --host 0.0.0.0 --port 5000"
+    ports:
+      - "5000:5000"
+    networks:
+      - app-network
 
-	return gameState
-}
+  ui-angular:
+    image: node:20-alpine
+    working_dir: /app
+    volumes:
+      - ./UI-Angular:/app
+      - /app/node_modules
+    command: sh -c "npm install && npm run start -- --host 0.0.0.0 --port 4200 --disable-host-check"
+    ports:
+      - "4200:4200"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app-network
+
+volumes:
+  pgdata:
+
+networks:
+  app-network:
+    driver: bridge
 ```
 
 ---
 
-### 3. Generazione delle Risorse sulla Griglia
-Sovrascrivi **`Backend/game/world.go`** per istanziare oggetti `models.Resource` reali anziché entità astratte:
+### Best Practices di Performance e Sicurezza
 
-```go
-package game
+1. **Evitare la serializzazione pesante tramite `postMessage`:**
+   Se si inserisce l'Engine 3D in un iframe, ogni movimento del mouse o selezione di massa (drag-selection) richiede l'invio continuo di coordinate tramite stringhe JSON serializzate. Questo satura la coda degli eventi del browser, provocando micro-scatti (input lag). La condivisione dell'oggetto in memoria tra Angular e l'Engine TS è la via più performante.
 
-import (
-	"math/rand"
-	"time"
+2. **Asset CDN per i Modelli 3D:**
+   I file `.glb` (modelli 3D) e le texture sono file binari pesanti. Nei sistemi ad alte prestazioni, non dovrebbero essere distribuiti dal container Angular o Go, ma memorizzati su un servizio di storage statico o CDN (es. AWS S3 con CloudFront o cartelle dedicate in Nginx) per non appesantire i canali di comunicazione WebSocket.
 
-	"backend/models"
-)
+3. **Rendering decoupling (Disaccoppiamento del ciclo logico):**
+   L'Engine 3D gira al frame rate del browser (grazie a `requestAnimationFrame`, solitamente 60 o 144 Hz). La UI Angular deve aggiornarsi solo quando i dati cambiano effettivamente (tramite Angular Signals) e non ad ogni frame dell'Engine, per evitare cicli continui di re-rendering del DOM HTML.
 
-func SeedEntities(gameState *models.Game) {
-	m := gameState.WorldMap
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
 
-	for y := 0; y < m.Height; y++ {
-		for x := 0; x < m.Width; x++ {
-			tile, err := m.GetTile(x, y)
-			if err != nil || tile.EntityID != 0 {
-				continue
-			}
+===+++===
 
-			if rng.Float32() < 0.15 {
-				rID := gameState.GenerateUniqueID()
-				res := models.NewResource(rID, models.Tree, x, y)
-				gameState.Resources[rID] = res
-				m.OccupyTile(x, y, rID, "tree", false)
-			} else if rng.Float32() < 0.05 {
-				rID := gameState.GenerateUniqueID()
-				res := models.NewResource(rID, models.Stone, x, y)
-				gameState.Resources[rID] = res
-				m.OccupyTile(x, y, rID, "stone", false)
-			}
-		}
-	}
-}
-```
+spiegami meglio cosa dicevi riguardo la serializzazione dei dati per tenere
+sincronizzati elementi 3d ed elementi dom. la barra della vita la vedi sulle tue
+unità quando sono selezionate a 10fps perchè segue il tich della fisica. non
+serve metterle in posizione relativa all'unità, si mette nella dashboard che si
+vede quando sono selezionate
+
+pro e contro di uasre la Shared Memory Bridge / API JS e cosa è saggio fare per
+efficentare al meglio
+
+===+++===
+
+
+Aver chiarito che le barre della vita **non si trovano proiettate nello spazio 3D sopra ogni singola unità** (operazione che richiederebbe calcoli di proiezione vettoriale ad ogni frame), ma vengono mostrate **solo all'interno della dashboard inferiore** sincronizzate al tick logico di 10Hz del server, semplifica l'architettura.
+
+In questo scenario, il carico sul DOM del browser si riduce drasticamente. Vediamo nel dettaglio come funziona la gestione dei dati in questa configurazione, analizzando i pro e i contro della **Shared Memory Bridge (API JS)** e le migliori strategie per ottimizzare le prestazioni.
 
 ---
 
-### 4. Spawn del Giocatore (Town Center e 4 Lavoratori)
-Sovrascrivi **`Backend/game/spawn.go`** per ripristinare lo spawn a spirale con TC e i 4 villici (2 maschi e 2 femmine) correttamente distanziati:
+### Pro e Contro di usare la "Shared Memory Bridge" (Stesso Thread)
 
-```go
-package game
+In questa architettura, l'Engine 3D (Three.js) e la UI (Angular) girano nello **stesso thread principale** (Main Thread) del browser e condividono i dati tramite un oggetto o servizio ponte (`GameStateService`).
 
-import (
-	"fmt"
+#### PRO:
+1. **Latenza Zero (Zero-Copy):** 
+   Quando l'Engine 3D seleziona un'unità tramite un click del mouse, non deve fare alcuna serializzazione JSON o inviare messaggi asincroni. Modifica semplicemente il riferimento in memoria dell'unità selezionata e notifica Angular in pochi microsecondi.
+2. **Semplicità di Sviluppo:** 
+   Il codice è diretto. Se Angular deve abilitare la modalità "Ghost Mesh" per costruire una casa, chiama direttamente la funzione `engine.inputHandler.triggerBuild('house')`. Non servono router di messaggi interni.
+3. **Consumo di Memoria Ridotto:** 
+   Esiste una sola istanza dello stato delle entità in memoria. Non c'è bisogno di duplicare le informazioni dell'universo di gioco su due thread isolati.
 
-	"backend/models"
-)
-
-func SpawnPlayer(gameState *models.Game) (*models.User, error) {
-	gameState.StateMutex.Lock()
-	defer gameState.StateMutex.Unlock()
-
-	gameState.NextID++
-	userID := uint32(gameState.NextID)
-
-	playerIndex := len(gameState.Players)
-	offset := models.GetSpiralSector(playerIndex)
-
-	mapCenterX := gameState.WorldMap.Width / 2
-	mapCenterY := gameState.WorldMap.Height / 2
-
-	secX := mapCenterX + (offset.X * gameState.SectorSize) - (gameState.SectorSize / 2)
-	secY := mapCenterY + (offset.Y * gameState.SectorSize) - (gameState.SectorSize / 2)
-
-	p := &models.Player{
-		ID:      userID,
-		Name:    fmt.Sprintf("Player_%d", userID),
-		Wood:    200,
-		Food:    200,
-		Gold:    100,
-		Stone:   0,
-		SectorX: secX,
-		SectorY: secY,
-	}
-	gameState.Players[userID] = p
-
-	spawnInitialSectorEntities(gameState, p)
-
-	newUser := &models.User{
-		ID:       int(userID),
-		Username: p.Name,
-		X:        p.SectorX + (gameState.SectorSize / 2),
-		Y:        p.SectorY + (gameState.SectorSize / 2),
-		CastleX:  p.SectorX + (gameState.SectorSize / 2) - 1,
-		CastleY:  p.SectorY + (gameState.SectorSize / 2) - 1,
-		Wallet: models.Resources{
-			Wood:  p.Wood,
-			Stone: p.Stone,
-			Gold:  p.Gold,
-		},
-		Send: make(chan models.ServerResponse, 256),
-	}
-
-	gameState.Users = append(gameState.Users, newUser)
-	return newUser, nil
-}
-
-func spawnInitialSectorEntities(gameState *models.Game, p *models.Player) {
-	tcX := p.SectorX + (gameState.SectorSize / 2) - 1
-	tcY := p.SectorY + (gameState.SectorSize / 2) - 1
-
-	tcID := gameState.GenerateUniqueID()
-	tc := models.NewBuilding(tcID, p.ID, models.TownCenter, tcX, tcY)
-	gameState.Buildings[tcID] = tc
-
-	for dx := 0; dx < tc.Width; dx++ {
-		for dy := 0; dy < tc.Height; dy++ {
-			gameState.WorldMap.OccupyTile(tcX+dx, tcY+dy, tcID, "town_center", false)
-		}
-	}
-
-	villagerOffsets := [][2]float32{
-		{-1.5, -1.5}, {3.5, -1.5}, {-1.5, 3.5}, {3.5, 3.5},
-	}
-	genders := []models.Gender{models.GenderMale, models.GenderFemale, models.GenderMale, models.GenderFemale}
-
-	for i, off := range villagerOffsets {
-		vID := gameState.GenerateUniqueID()
-		vx := float32(tcX) + off[0]
-		vy := float32(tcY) + off[1]
-
-		v := models.NewVillager(vID, p.ID, vx, vy, genders[i])
-		gameState.Villagers[vID] = v
-		gameState.WorldMap.OccupyTile(int(vx), int(vy), vID, "villager", true)
-	}
-
-	resourceCoordinates := [][2]int{
-		{tcX - 3, tcY - 3}, {tcX - 4, tcY - 3},
-		{tcX + 5, tcY + 4}, {tcX + 5, tcY + 3},
-	}
-	for _, coord := range resourceCoordinates {
-		rID := gameState.GenerateUniqueID()
-		res := models.NewResource(rID, models.Tree, coord[0], coord[1])
-		gameState.Resources[rID] = res
-		gameState.WorldMap.OccupyTile(coord[0], coord[1], rID, "tree", false)
-	}
-}
-```
+#### CONTRO:
+1. **Rischio di Micro-Stuttering (Frame Drop):** 
+   Poiché condividono lo stesso thread, se Angular esegue un ciclo di calcolo pesante o avvia un processo di Garbage Collection (GC) proprio mentre Three.js sta renderizzando un frame, la fluidità del rendering 3D (che punta a 60 o 144 FPS) potrebbe subire un piccolo scatto visivo.
+2. **Rischio di Accoppiamento Forte:** 
+   Senza una rigida disciplina di programmazione, i componenti Angular potrebbero iniziare a manipolare direttamente le Mesh di Three.js, o viceversa, rendendo il codice difficile da manutenere.
 
 ---
 
-### 5. Estrazione Dati per il Client
-Sovrascrivi **`Backend/rendering/utils.go`** per impacchettare velocemente le entità reali presenti nelle mappe dello stato:
+### Cosa è saggio fare per efficientare al meglio?
 
-```go
-package rendering
+Dato che la tua UI si aggiorna al ritmo rilassato di **10Hz (ogni 100ms)** per seguire i tick del server Go, la scelta di usare lo **Shared Memory Bridge (Stesso Thread)** è quella corretta. 
 
-import (
-	"backend/models"
-)
+Per garantire che l'Engine 3D mantenga comunque un rendering fluido, è necessario seguire queste regole per ottimizzare l'integrazione tra Angular e Three.js:
 
-func ExtractEntitiesForRenderer(gameState *models.Game) []models.EntityNetwork {
-	out := make([]models.EntityNetwork, 0)
+#### 1. Eseguire l'Engine completamente FUORI dalla "Zone" di Angular (`runOutsideAngular`)
+Questo è l'intervento più importante per le prestazioni. Angular utilizza una libreria chiamata `Zone.js` che intercetta ogni singolo evento asincrono (click, movimenti del mouse, timer e soprattutto `requestAnimationFrame` del 3D) per verificare se deve aggiornare la pagina.
+* **Il problema:** Se Three.js gira dentro la "Zone" di Angular, Angular eseguirà i suoi controlli di aggiornamento dell'interfaccia **60 o 144 volte al secondo**, distruggendo le performance della CPU.
+* **La soluzione:** Inizializzare l'Engine 3D usando `NgZone.runOutsideAngular`.
 
-	// Estrai i Villici
-	for _, v := range gameState.Villagers {
-		out = append(out, models.EntityNetwork{
-			ID:           v.ID,
-			OwnerID:      v.OwnerID,
-			Type:         "villager",
-			State:        string(v.State),
-			CurrentX:     v.X,
-			CurrentY:     v.Y,
-			TargetX:      v.TargetX,
-			TargetY:      v.TargetY,
-			Speed:        v.Speed,
-			Health:       v.Health,
-			CarryingType: string(v.CarryingType),
-			CarryingQty:  v.CarryingQty,
-			MaxCarrying:  v.MaxCarrying,
-			Gender:       string(v.Gender),
-		})
-	}
+```typescript
+// In app.component.ts
+constructor(private ngZone: NgZone, private gameState: GameStateService) {}
 
-	// Estrai gli Edifici
-	for _, b := range gameState.Buildings {
-		out = append(out, models.EntityNetwork{
-			ID:       b.ID,
-			OwnerID:  b.OwnerID,
-			Type:     string(b.Type),
-			State:    "completed",
-			CurrentX: float32(b.X),
-			CurrentY: float32(b.Y),
-			TargetX:  b.X,
-			TargetY:  b.Y,
-			Health:   b.Health,
-		})
-	}
-
-	// Estrai le Risorse
-	for _, r := range gameState.Resources {
-		out = append(out, models.EntityNetwork{
-			ID:       r.ID,
-			OwnerID:  0,
-			Type:     string(r.Type),
-			State:    "intact",
-			CurrentX: float32(r.X),
-			CurrentY: float32(r.Y),
-			TargetX:  r.X,
-			TargetY:  r.Y,
-			Health:   r.Amount,
-		})
-	}
-
-	return out
+ngAfterViewInit() {
+  this.ngZone.runOutsideAngular(() => {
+    // Tutta l'inizializzazione di Three.js e il suo ciclo "animate()" 
+    // girano qui dentro, ignorati dal controllo continuo di Angular.
+    const engine = new GameEngine(this.assetLoader);
+    this.gameState.setEngine(engine);
+  });
 }
 ```
+
+#### 2. Usare il Change Detection `OnPush` e gli Angular Signals
+Per evitare che Angular analizzi l'intera pagina ad ogni modifica, la UI deve essere configurata per aggiornarsi solo quando riceve esplicitamente un nuovo dato (approccio Push-based).
+* Utilizza la strategia `changeDetection: ChangeDetectionStrategy.OnPush` nei componenti della UI.
+* Utilizza gli **Angular Signals** (come già configurato nel tuo `GameStateService`). I Signals aggiornano in modo mirato solo il preciso tag HTML legato a quel valore (es. il contatore del legno o il testo dei punti vita dell'unità selezionata nella dashboard), senza ricalcolare nient'altro.
+
+#### 3. Filtrare i dati che passano il ponte (Evitare il passaggio di oggetti complessi)
+L'Engine 3D gestisce oggetti complessi che contengono geometrie, materiali e matrici matematiche pesanti (gli oggetti `THREE.Object3D`).
+* **Non passare mai l'intero oggetto 3D ad Angular.**
+* Il ponte deve trasferire solo strutture dati piatte, leggere e primitive (es. un oggetto JSON minimale con `{ id: 42, hp: 20, maxHp: 25, state: 'gathering' }`). Angular deve occuparsi solo di formattare queste stringhe e numeri nel DOM HTML.
+
+#### 4. Disaccoppiare la gestione degli input (Mouse e Tastiera)
+I clic per selezionare le unità o per dare i comandi di movimento sulla mappa non dovrebbero passare dagli eventi di Angular (`(click)` o `(mousedown)` sui div padri).
+* Lascia che sia il Canvas di Three.js a catturare direttamente gli input tramite ascoltatori nativi del DOM (`canvas.addEventListener('mousedown')`).
+* Solo se l'input del mouse interseca un elemento dell'interfaccia HTML (come i pulsanti della dashboard), l'input deve essere intercettato da Angular, bloccando la propagazione verso il 3D tramite `event.stopPropagation()`.
+
+
+===+++===
+
+pro e contro di microservizio a parte per angular
+
+===+++===
+
+
+Configurare la UI di Angular come **microservizio o container separato** (rispetto a un frontend monolitico che contiene sia Angular sia il motore grafico Three.js nello stesso pacchetto) presenta una serie di implicazioni pratiche sia per lo sviluppo sia per la produzione.
+
+Di seguito vengono analizzati i vantaggi (Pro) e gli svantaggi (Contro) di questa scelta architetturale.
 
 ---
 
-### 6. Attivazione del Ciclo Fisico e di Rete
-Sovrascrivi **`Backend/game/loop.go`** per calcolare lo spostamento e la raccolta delle risorse ad ogni tick logico prima di inviare lo stato al client:
+### Vantaggi (PRO)
 
-```go
-package game
+#### 1. Pipeline di Rilascio (CI/CD) Indipendenti
+* **Cosa significa:** Puoi modificare l'interfaccia grafica, correggere un refuso nell'HUD o cambiare un colore della dashboard e rilasciare la modifica in produzione in pochi secondi.
+* **Perché è utile:** Non è necessario ricompilare o riavviare il pesante motore grafico Three.js (che richiede l'elaborazione di shader, geometrie e script di input complessi) né tantomeno il backend in Go. I cicli di rilascio della UI diventano estremamente agili.
 
-import (
-	"backend/commands"
-	"backend/models"
-	"backend/rendering"
-	"log"
-	"time"
-)
+#### 2. Disaccoppiamento delle versioni di TypeScript e librerie
+* **Cosa significa:** Angular impone restrizioni molto severe sulle versioni di TypeScript supportate (ad esempio, Angular 17 o 18 richiede una specifica sotto-versione di TS).
+* **Perché è utile:** Se l'Engine 3D e Angular sono nello stesso progetto, sei costretto a usare la stessa versione di TypeScript per entrambi. Separandoli, il motore grafico può utilizzare l'ultima versione di TypeScript, Vite, o librerie matematiche senza preoccuparsi dei vincoli di compatibilità imposti da Angular.
 
-func RunGameLoop(gameState *models.Game) {
-	tickRate := 100 * time.Millisecond
-	ticker := time.NewTicker(tickRate)
-	defer ticker.Stop()
+#### 3. Scalabilità e gestione delle risorse ottimizzata
+* **Cosa significa:** Il container di Angular serve solo file statici (HTML, JS, CSS). 
+* **Perché è utile:** Questo tipo di traffico richiede pochissima CPU e RAM e può essere scalato orizzontalmente in modo molto economico (ad esempio, posizionando i file di Angular dietro una CDN come Cloudflare o CloudFront), lasciando le risorse computazionali del server dedicate esclusivamente alla simulazione del backend in Go.
 
-	log.Println("Game loop avviato.")
-
-	for range ticker.C {
-		gameState.StateMutex.Lock()
-		
-		// 1. Esegui la fisica logica ad ogni tick
-		for _, v := range gameState.Villagers {
-			commands.UpdateVillagerMovement(gameState, v)
-			commands.UpdateVillagerGathering(gameState, v)
-		}
-		
-		gameState.Tick++
-		
-		// Estrai lo stato aggiornato
-		entities := rendering.ExtractEntitiesForRenderer(gameState)
-		gameState.StateMutex.Unlock()
-
-		payload := map[string]any{
-			"tick":     gameState.Tick,
-			"entities": entities,
-		}
-
-		// Invia gli aggiornamenti a tutti i client connessi
-		for _, user := range gameState.Users {
-			user.Send <- models.ServerResponse{
-				Type:    "GAME_TICK",
-				Payload: payload,
-			}
-
-			// Invia l'aggiornamento personalizzato delle risorse nell'HUD di gioco
-			gameState.StateMutex.RLock()
-			player, exists := gameState.Players[uint32(user.ID)]
-			gameState.StateMutex.RUnlock()
-			
-			if exists {
-				user.Send <- models.ServerResponse{
-					Type: "RESOURCES_UPDATE",
-					Payload: map[string]any{
-						"wood":  player.Wood,
-						"food":  player.Food,
-						"gold":  player.Gold,
-						"stone": player.Stone,
-					},
-				}
-			}
-		}
-	}
-}
-```
+#### 4. Isolamento degli errori di build
+* **Cosa significa:** Se un programmatore commette un errore di sintassi o di compilazione in un componente Angular, il build del motore grafico Three.js rimane integro. I due team possono lavorare in parallelo senza bloccarsi a vicenda in caso di build falliti.
 
 ---
 
-### 7. Ripristino del Router WebSocket (C2S)
-Sovrascrivi **`Backend/network/router.go`** per agganciare le chiamate reali del client TypeScript (`MOVE`, `HARVEST`, `BUILD`):
+### Svantaggi (CONTRO)
 
-```go
-package network
+#### 1. Complessità dell'infrastruttura (Docker, Nginx e CORS)
+* **Cosa significa:** Passi dall'avere un'architettura semplice ad avere più container attivi contemporaneamente.
+* **Perché è un problema:** Devi configurare e mantenere le regole di routing su un gateway (Nginx) per gestire i flussi del traffico, prestando attenzione alle policy di CORS (Cross-Origin Resource Sharing) e alla gestione dei certificati SSL tra i vari sottodomini/porte.
 
-import (
-	"encoding/json"
-	"log"
+#### 2. Rischio di disallineamento dei contratti (API Drift)
+* **Cosa significa:** Essendo progetti separati, non condividono nativamente le stesse interfacce TypeScript (es. i tipi dei dati inviati dal server o dall'engine).
+* **Perché è un problema:** Se il team dell'Engine modifica la struttura dati di un'unità (es. cambia `carrying_qty` in `carryingQty`), e il team di Angular non aggiorna contemporaneamente il suo codice, l'interfaccia si romperà a runtime. È necessario mantenere contratti API/WebSocket molto rigidi o configurare un pacchetto di tipi condiviso.
 
-	"backend/commands"
-	"backend/models"
-
-	"github.com/gorilla/websocket"
-)
-
-func HandleCommands(gameState *models.Game, conn *websocket.Conn, user *models.User) {
-	for {
-		_, message, err := conn.ReadMessage()
-		if err != nil {
-			break
-		}
-
-		var env Envelope
-		if err := json.Unmarshal(message, &env); err != nil {
-			log.Printf("Messaggio WebSocket non valido: %v", err)
-			continue
-		}
-
-		payloadBytes, err := json.Marshal(env.Payload)
-		if err != nil {
-			continue
-		}
-
-		gameState.StateMutex.Lock()
-
-		switch env.Type {
-		case "MOVE":
-			var moveData MovePayload
-			if err := json.Unmarshal(payloadBytes, &moveData); err == nil {
-				for _, unitID := range moveData.UnitIDs {
-					commands.OrderUnitMove(gameState, unitID, moveData.TargetX, moveData.TargetY)
-				}
-			}
-
-		case "HARVEST":
-			var harvestData HarvestPayload
-			if err := json.Unmarshal(payloadBytes, &harvestData); err == nil {
-				commands.OrderUnitHarvest(gameState, harvestData.UnitIDs, harvestData.TargetID)
-			}
-
-		case "BUILD":
-			var buildData BuildPayload
-			if err := json.Unmarshal(payloadBytes, &buildData); err == nil {
-				commands.OrderUnitBuild(gameState, uint32(user.ID), buildData.BuildingType, buildData.TileX, buildData.TileY)
-			}
-		}
-
-		gameState.StateMutex.Unlock()
-	}
-}
-```
+#### 3. Overhead nello sviluppo locale
+* **Cosa significa:** Per lavorare sul proprio computer, ogni sviluppatore deve avviare contemporaneamente più watcher (Angular CLI attivo sulla porta 4200, l'Engine 3D attivo sulla porta 5000, il server Go sulla 8080 e Nginx sulla 80).
+* **Perché è un problema:** Questo aumenta il consumo di risorse della macchina di sviluppo e rende la diagnosi dei bug iniziale leggermente più complessa (bisogna capire se un problema risiede nel trasporto di rete di Nginx, nell'inizializzazione dell'Engine o nella UI).
 
 ---
 
-### 8. Creazione del Modulo Ordini Mancante
-Crea un file vuoto in **`Backend/commands/orders.go`** e incolla l'implementazione dei comandi logici:
+### Cosa è saggio fare? (La raccomandazione)
 
-```go
-package commands
+Se il team è composto da **poche persone** (1 o 2 sviluppatori sul frontend), la separazione fisica in microservizi/container distinti potrebbe introdurre un carico di gestione infrastrutturale superiore ai reali benefici pratici.
 
-import (
-	"math"
+In questa fase, la scelta più equilibrata è spesso la **separazione logica interna (approccio Monorepo)**:
+1. Mantieni un unico container di sviluppo per il frontend.
+2. Dividi nettamente il codice sorgente in due cartelle o librerie interne separate: una dedicata esclusivamente all'Engine 3D in TypeScript puro (senza alcun riferimento ad Angular) e una dedicata ad Angular che consuma l'Engine come una semplice dipendenza interna. 
 
-	"backend/ai"
-	"backend/debug"
-	"backend/models"
-)
-
-func OrderUnitMove(gameState *models.Game, unitID uint32, targetX, targetY int) {
-	v, ok := gameState.Villagers[unitID]
-	if !ok {
-		return
-	}
-
-	v.TargetResourceID = 0
-	v.TargetStorageID = 0
-
-	var targetBuilding *models.Building
-	for _, b := range gameState.Buildings {
-		if b.OwnerID == v.OwnerID && (b.Type == "town_center" || b.Type == "storage") {
-			if targetX >= b.X && targetX < b.X+b.Width && targetY >= b.Y && targetY < b.Y+b.Height {
-				targetBuilding = b
-				break
-			}
-		}
-	}
-
-	if targetBuilding != nil && v.CarryingQty > 0 {
-		adjX, adjY, found := FindAdjacentWalkableBuildingTile(gameState, int(math.Round(float64(v.X))), int(math.Round(float64(v.Y))), targetBuilding)
-		if found {
-			start := models.Point{X: int(math.Round(float64(v.X))), Y: int(math.Round(float64(v.Y)))}
-			end := models.Point{X: adjX, Y: adjY}
-			path := ai.FindPath(gameState.WorldMap, start, end)
-			if len(path) > 0 {
-				v.Path = path
-				v.State = "moving"
-				v.TargetStorageID = targetBuilding.ID
-				debug.Debug("Unità %d inviata manualmente a scaricare le risorse presso l'edificio %d", unitID, targetBuilding.ID)
-				return
-			}
-		}
-	}
-
-	startX := int(math.Round(float64(v.X)))
-	startY := int(math.Round(float64(v.Y)))
-
-	start := models.Point{X: startX, Y: startY}
-	end := models.Point{X: targetX, Y: targetY}
-
-	path := ai.FindPath(gameState.WorldMap, start, end)
-	if len(path) > 0 {
-		v.Path = path
-		v.State = "moving"
-		debug.Debug("Unità %d in viaggio verso (%d, %d)", unitID, targetX, targetY)
-	}
-}
-
-func OrderUnitHarvest(gameState *models.Game, unitIDs []uint32, resourceID uint32) {
-	res, exists := gameState.Resources[resourceID]
-	if !exists {
-		return
-	}
-
-	for _, id := range unitIDs {
-		v, ok := gameState.Villagers[id]
-		if !ok {
-			continue
-		}
-		v.TargetResourceID = resourceID
-		v.CarryingType = res.Type
-		v.TargetStorageID = 0
-
-		startX := int(math.Round(float64(v.X)))
-		startY := int(math.Round(float64(v.Y)))
-
-		adjX, adjY, found := FindAdjacentWalkableTile(gameState, startX, startY, res.X, res.Y)
-		if !found {
-			v.State = "idle"
-			continue
-		}
-
-		start := models.Point{X: startX, Y: startY}
-		end := models.Point{X: adjX, Y: adjY}
-
-		path := ai.FindPath(gameState.WorldMap, start, end)
-		if len(path) > 0 {
-			v.Path = path
-			v.State = "moving"
-		} else {
-			dx := float64(res.X) - float64(v.X)
-			dy := float64(res.Y) - float64(v.Y)
-			dist := math.Sqrt(dx*dx + dy*dy)
-			if dist <= 1.5 {
-				v.State = "gathering"
-			} else {
-				v.State = "idle"
-			}
-		}
-	}
-}
-
-func OrderUnitBuild(gameState *models.Game, playerID uint32, buildingType string, tileX, tileY int) {
-	p, exists := gameState.Players[playerID]
-	if !exists {
-		return
-	}
-
-	cost := getBuildingCost(buildingType)
-	if cost == -1 {
-		return
-	}
-
-	if p.Wood < cost {
-		debug.Error("Risorse insufficienti per edificare %s. Richiesto: %d, Disponibile: %d", buildingType, cost, p.Wood)
-		return
-	}
-
-	width, height := 2, 2
-	if !isAreaBuildable(gameState, tileX, tileY, width, height) {
-		return
-	}
-
-	p.Wood -= cost
-	instantiateBuilding(gameState, playerID, buildingType, tileX, tileY, width, height, p.Wood)
-}
-
-func getBuildingCost(buildingType string) int {
-	switch buildingType {
-	case "house":
-		return 30
-	case "storage":
-		return 100
-	default:
-		return -1
-	}
-}
-
-func isAreaBuildable(gameState *models.Game, tileX, tileY, width, height int) bool {
-	for dx := 0; dx < width; dx++ {
-		for dy := 0; dy < height; dy++ {
-			tile, err := gameState.WorldMap.GetTile(tileX+dx, tileY+dy)
-			if err != nil || !tile.Walkable {
-				debug.Error("Posizione di costruzione ostruita o fuori mappa a (%d, %d)", tileX+dx, tileY+dy)
-				return false
-			}
-		}
-	}
-	return true
-}
-
-func instantiateBuilding(gameState *models.Game, playerID uint32, buildingType string, tileX, tileY, width, height, remainingWood int) {
-	bID := gameState.GenerateUniqueID()
-	b := models.NewBuilding(bID, playerID, models.BuildingType(buildingType), tileX, tileY)
-	gameState.Buildings[bID] = b
-
-	for dx := 0; dx < width; dx++ {
-		for dy := 0; dy < height; dy++ {
-			gameState.WorldMap.OccupyTile(tileX+dx, tileY+dy, bID, buildingType, false)
-		}
-	}
-
-	debug.Info("Edificato con successo %s ID %d a (%d, %d). Risorse rimanenti Legno: %d", buildingType, bID, tileX, tileY, remainingWood)
-}
-```
-
----
-
-### 9. Allineamento dei File Fisici Esistenti
-Modifica i file fisici esistenti in `Backend/commands/` affinché leggano da `models.Game` (non più dal vecchio ed eliminato `commands.GameState`).
-
-#### A. Sovrascrivi **`Backend/commands/movement.go`**:
-```go
-package commands
-
-import (
-	"math"
-
-	"backend/models"
-)
-
-func UpdateVillagerMovement(gameState *models.Game, v *models.Villager) {
-	if v.State != "moving" || len(v.Path) == 0 {
-		return
-	}
-
-	targetNode := v.Path[0]
-	targetX := float32(targetNode.X)
-	targetY := float32(targetNode.Y)
-
-	dx := targetX - v.X
-	dy := targetY - v.Y
-	distance := float32(math.Sqrt(float64(dx*dx + dy*dy)))
-
-	stepX, stepY := calculateMovementStep(dx, dy, distance, v.Speed)
-
-	v.X = applyMovementAxis(v.X, targetX, dx, stepX)
-	v.Y = applyMovementAxis(v.Y, targetY, dy, stepY)
-
-	if v.X == targetX && v.Y == targetY {
-		handleNodeArrival(gameState, v, targetX, targetY)
-	}
-}
-
-func calculateMovementStep(dx, dy, distance, speed float32) (float32, float32) {
-	if distance <= 0 {
-		return 0, 0
-	}
-	return (dx / distance) * speed, (dy / distance) * speed
-}
-
-func applyMovementAxis(current, target, delta, step float32) float32 {
-	if abs(delta) <= abs(step) {
-		return target
-	}
-	return current + step
-}
-
-func handleNodeArrival(gameState *models.Game, v *models.Villager, targetX, targetY float32) {
-	gameState.WorldMap.FreeTile(v.TargetX, v.TargetY)
-	v.TargetX = int(targetX)
-	v.TargetY = int(targetY)
-	gameState.WorldMap.OccupyTile(v.TargetX, v.TargetY, v.ID, "villager", true)
-	v.Path = v.Path[1:]
-
-	if len(v.Path) == 0 {
-		transitionAfterMovement(gameState, v)
-	}
-}
-
-func transitionAfterMovement(gameState *models.Game, v *models.Villager) {
-	if v.TargetStorageID != 0 {
-		DepositResources(gameState, v)
-	} else if v.TargetResourceID != 0 {
-		v.State = "gathering"
-	} else {
-		v.State = "idle"
-	}
-}
-
-func abs(f float32) float32 {
-	if f < 0 {
-		return -f
-	}
-	return f
-}
-```
-
-#### B. Sovrascrivi **`Backend/commands/gathering.go`**:
-```go
-package commands
-
-import (
-	"math"
-
-	"backend/ai"
-	"backend/debug"
-	"backend/models"
-)
-
-func UpdateVillagerGathering(gameState *models.Game, v *models.Villager) {
-	if v.State != "gathering" || v.TargetResourceID == 0 {
-		return
-	}
-
-	if v.CarryingQty >= v.MaxCarrying {
-		routeToNearestStorage(gameState, v)
-		return
-	}
-
-	res, exists := gameState.Resources[v.TargetResourceID]
-	if !exists || res.Amount <= 0 {
-		v.TargetResourceID = 0
-		v.State = "idle"
-		return
-	}
-
-	dx := float64(res.X) - float64(v.X)
-	dy := float64(res.Y) - float64(v.Y)
-	dist := math.Sqrt(dx*dx + dy*dy)
-
-	if dist > 1.5 {
-		pathfindToAdjacentResource(gameState, v, res.X, res.Y)
-		return
-	}
-
-	v.GatherTick++
-	if v.GatherTick >= 10 {
-		executeHarvest(gameState, v, res)
-	}
-}
-
-func pathfindToAdjacentResource(gameState *models.Game, v *models.Villager, rx, ry int) {
-	adjX, adjY, found := FindAdjacentWalkableTile(gameState, int(math.Round(float64(v.X))), int(math.Round(float64(v.Y))), rx, ry)
-	if found {
-		start := models.Point{X: int(math.Round(float64(v.X))), Y: int(math.Round(float64(v.Y)))}
-		end := models.Point{X: adjX, Y: adjY}
-		path := ai.FindPath(gameState.WorldMap, start, end)
-		if len(path) > 0 {
-			v.Path = path
-			v.State = "moving"
-		}
-	}
-}
-
-func executeHarvest(gameState *models.Game, v *models.Villager, res *models.Resource) {
-	v.GatherTick = 0
-	v.CarryingQty++
-	res.Amount--
-
-	if res.Amount <= 0 {
-		delete(gameState.Resources, v.TargetResourceID)
-		gameState.WorldMap.FreeTile(res.X, res.Y)
-		v.TargetResourceID = 0
-	}
-
-	if v.CarryingQty >= v.MaxCarrying {
-		routeToNearestStorage(gameState, v)
-	}
-}
-
-func routeToNearestStorage(gameState *models.Game, v *models.Villager) {
-	b, found := FindNearestStorage(gameState, v.X, v.Y, v.OwnerID)
-	if !found {
-		v.State = "idle"
-		return
-	}
-
-	dx := float64(b.X) - float64(v.X)
-	dy := float64(b.Y) - float64(v.Y)
-	dist := math.Sqrt(dx*dx + dy*dy)
-
-	if dist <= 2.5 {
-		DepositResources(gameState, v)
-		return
-	}
-
-	pathfindToBuilding(gameState, v, b)
-}
-
-func pathfindToBuilding(gameState *models.Game, v *models.Villager, b *models.Building) {
-	adjX, adjY, foundAdj := FindAdjacentWalkableBuildingTile(gameState, int(math.Round(float64(v.X))), int(math.Round(float64(v.Y))), b)
-	if foundAdj {
-		start := models.Point{X: int(math.Round(float64(v.X))), Y: int(math.Round(float64(v.Y)))}
-		end := models.Point{X: adjX, Y: adjY}
-		path := ai.FindPath(gameState.WorldMap, start, end)
-		if len(path) > 0 {
-			v.Path = path
-			v.State = "moving"
-			v.TargetStorageID = b.ID
-			return
-		}
-	}
-	v.State = "idle"
-}
-
-func DepositResources(gameState *models.Game, v *models.Villager) {
-	player, exists := gameState.Players[v.OwnerID]
-	if exists {
-		addResourcesToPlayer(player, v)
-	}
-
-	v.CarryingQty = 0
-	v.TargetStorageID = 0
-
-	resumeHarvestingOrIdle(gameState, v)
-}
-
-func addResourcesToPlayer(player *models.Player, v *models.Villager) {
-	switch v.CarryingType {
-	case "tree":
-		player.Wood += v.CarryingQty
-	case "gold":
-		player.Gold += v.CarryingQty
-	case "stone":
-		player.Stone += v.CarryingQty
-	}
-	debug.Info("Giocatore %d: scaricata risorsa %s. Tot Legno: %d", v.OwnerID, v.CarryingType, player.Wood)
-}
-
-func resumeHarvestingOrIdle(gameState *models.Game, v *models.Villager) {
-	if v.TargetResourceID != 0 {
-		res, exists := gameState.Resources[v.TargetResourceID]
-		if exists && res.Amount > 0 {
-			adjX, adjY, found := FindAdjacentWalkableTile(gameState, int(math.Round(float64(v.X))), int(math.Round(float64(v.Y))), res.X, res.Y)
-			if found {
-				start := models.Point{X: int(math.Round(float64(v.X))), Y: int(math.Round(float64(v.Y)))}
-				end := models.Point{X: adjX, Y: adjY}
-				path := ai.FindPath(gameState.WorldMap, start, end)
-				if len(path) > 0 {
-					v.Path = path
-					v.State = "moving"
-					return
-				}
-			}
-		}
-		v.TargetResourceID = 0
-	}
-	v.State = "idle"
-}
-```
-
-#### C. Sovrascrivi **`Backend/commands/spatial_queries.go`**:
-```go
-package commands
-
-import (
-	"math"
-
-	"backend/models"
-)
-
-func FindNearestStorage(gameState *models.Game, vx, vy float32, ownerID uint32) (*models.Building, bool) {
-	var bestBuilding *models.Building
-	bestDist := math.MaxFloat64
-
-	for _, b := range gameState.Buildings {
-		if b.OwnerID == ownerID && (b.Type == "town_center" || b.Type == "storage") {
-			centerX := float64(b.X) + float64(b.Width)/2.0
-			centerY := float64(b.Y) + float64(b.Height)/2.0
-
-			dx := centerX - float64(vx)
-			dy := centerY - float64(vy)
-			dist := math.Sqrt(dx*dx + dy*dy)
-
-			if dist < bestDist {
-				bestDist = dist
-				bestBuilding = b
-			}
-		}
-	}
-
-	if bestBuilding != nil {
-		return bestBuilding, true
-	}
-	return nil, false
-}
-
-func FindAdjacentWalkableTile(gameState *models.Game, startX, startY, targetX, targetY int) (int, int, bool) {
-	dirs := [][2]int{
-		{0, 1}, {1, 0}, {0, -1}, {-1, 0},
-		{1, 1}, {1, -1}, {-1, 1}, {-1, -1},
-	}
-
-	bestX, bestY := -1, -1
-	bestDist := math.MaxFloat64
-	found := false
-
-	for _, d := range dirs {
-		nx, ny := targetX+d[0], targetY+d[1]
-		tile, err := gameState.WorldMap.GetTile(nx, ny)
-		if err == nil && tile.Walkable {
-			dx := float64(nx - startX)
-			dy := float64(ny - startY)
-			dist := dx*dx + dy*dy
-			if dist < bestDist {
-				bestDist = dist
-				bestX = nx
-				bestY = ny
-				found = true
-			}
-		}
-	}
-	return bestX, bestY, found
-}
-
-func FindAdjacentWalkableBuildingTile(gameState *models.Game, startX, startY int, b *models.Building) (int, int, bool) {
-	bestX, bestY := -1, -1
-	bestDist := math.MaxFloat64
-	found := false
-
-	for x := b.X - 1; x <= b.X+b.Width; x++ {
-		for y := b.Y - 1; y <= b.Y+b.Height; y++ {
-			if x == b.X-1 || x == b.X+b.Width || y == b.Y-1 || y == b.Y+b.Height {
-				tile, err := gameState.WorldMap.GetTile(x, y)
-				if err == nil && tile.Walkable {
-					dx := float64(x - startX)
-					dy := float64(y - startY)
-					dist := dx*dx + dy*dy
-					if dist < bestDist {
-						bestDist = dist
-						bestX = x
-						bestY = y
-						found = true
-					}
-				}
-			}
-		}
-	}
-	return bestX, bestY, found
-}
-```
-
----
-
-### 10. Pulizia dei File Inutilizzati
-I file **`Backend/commands/state.go`** e **`Backend/commands/gameloop.go`** sono ora ridondanti e causano errori di compilazione (per via della duplicazione del tipo `GameState`). 
-* **Eliminali del tutto** dal file system del server.
-
----
-
-### Risultato Finale
-Con queste modifiche:
-1. I dati di connessione e i dati RTS sono di nuovo uniti sotto un unico modello (`models.Game`).
-2. Lo spawn genera la tua configurazione a spirale nativa con TC e villici.
-3. Il ciclo di gioco calcola la fisica logica (spostamento, depositi, raccolta automatica) ad ogni ciclo di tick.
-4. I messaggi inviati dal tuo client TypeScript vengono intercettati dal router e convertiti nei comandi di movimento e raccolta.
+Questo ti permette di ottenere quasi tutti i vantaggi del disaccoppiamento logico (velocità di esecuzione, codice pulito, nessuna interferenza tra 3D e DOM) senza la complessità di dover gestire e orchestrare molteplici container e configurazioni Nginx durante la scrittura del codice.
