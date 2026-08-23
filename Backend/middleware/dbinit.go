@@ -9,7 +9,7 @@ import (
 	_ "github.com/lib/pq"
 )
 
-// InitDB handles the environment variables and establishes the database connection handshake
+// InitDB handles t5he environment variables and establishes the database connection handshake
 func InitDB() *DBConn {
 	dbHost := os.Getenv("DB_HOST")
 	if dbHost == "" {

@@ -16,13 +16,11 @@ func main() {
 	////////////////////////////
 	var dbConn *middleware.DBConn = middleware.NewDBConn()
 	defer dbConn.DB.Close()
-	log.Println("Database connesso con successo.")
 
 	////////////////////////////////
 	// SETUP GAME & MAP
 	////////////////////////////////
 	gameState := game.SetupGame()
-	//models.NewMap(20, 20)
 
 	////////////////////////////////
 	// START THE NETWORK SERVER

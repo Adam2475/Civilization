@@ -20,5 +20,5 @@ func SetupGame() *models.Game {
 	// 3. Now pass the initialized gameState to seed environmental entities
 	SeedEntities(gameState)
 
-	return gameState
+	return (gameState)
 }
