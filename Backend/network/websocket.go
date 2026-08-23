@@ -66,7 +66,7 @@ func handleConnection(gameState *models.Game, w http.ResponseWriter, r *http.Req
 		}
 	}()
 
-	sectorSize := 20
+	//sectorSize := 20
 	// xOffset := newUser.X - (sectorSize / 2)
 	// yOffset := newUser.Y - (sectorSize / 2)
 
@@ -77,7 +77,7 @@ func handleConnection(gameState *models.Game, w http.ResponseWriter, r *http.Req
 			"sector": map[string]interface{}{
 				"x_offset": 0,
 				"y_offset": 0,
-				"size":     sectorSize,
+				"size":     gameState.WorldMap.Width,
 			},
 		},
 	}
