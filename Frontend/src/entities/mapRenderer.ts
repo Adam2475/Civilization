@@ -23,26 +23,6 @@ export class MapRenderer {
     // this.generateVisualTerrain();
   }
 
-  // private generateVisualTerrain() {
-  //   const size = 20;
-  //   const tileGroup = new THREE.Group();
-
-  //   for (let x = 0; x < size; x++) {
-  //     for (let z = 0; z < size; z++) {
-  //       const isOffset = (x + z) % 2 === 0;
-  //       const material = isOffset 
-  //         ? new THREE.MeshLambertMaterial({ color:  0x37662c  }) 
-  //         : this.materials.tile;
-
-  //       const tileMesh = new THREE.Mesh(this.geometries.tile, material);
-  //       tileMesh.position.set(x, -0.025, z);
-  //       tileMesh.receiveShadow = true;
-  //       tileGroup.add(tileMesh);
-  //     }
-  //   }
-  //   this.scene.add(tileGroup);
-  // }
-
   // Chiamato dal GameEngine quando riceve i dati iniziali dal server
   public initMap(sector: { x_offset: number; y_offset: number; size: number }) {
     if (this.terrainGroup) {
@@ -52,7 +32,7 @@ export class MapRenderer {
     this.terrainGroup = new THREE.Group();
     const startX = sector.x_offset;
     const startY = sector.y_offset;
-    const size = sector.size;
+    const size = sector.size + 1;
 
     for (let x = startX; x < startX + size; x++) {
       for (let z = startY; z < startY + size; z++) {

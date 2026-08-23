@@ -10,7 +10,7 @@ import (
 )
 
 // InitDB handles the environment variables and establishes the database connection handshake
-func InitDB() (*sql.DB, error) {
+func InitDB() *DBConn {
 	dbHost := os.Getenv("DB_HOST")
 	if dbHost == "" {
 		dbHost = "localhost"
@@ -32,19 +32,19 @@ func InitDB() (*sql.DB, error) {
 		dbPass = "secret"
 	}
 
-	dsn := fmt.Sprintf("host=%s port=%s user=%s dbname=%s password=%s sslmode=disable",
+	var dsn string = fmt.Sprintf("host=%s port=%s user=%s dbname=%s password=%s sslmode=disable",
 		dbHost, dbPort, dbUser, dbName, dbPass)
 
 	db, err := sql.Open("postgres", dsn)
 	if err != nil {
-		return nil, err
+		return (&DBConn{DB: nil, Err: err})
 	}
 
-	// Verify the connection is actually alive
+	// Verifica che la connessione sia effettivamente attiva
 	if err = db.Ping(); err != nil {
-		return nil, err
+		return (&DBConn{DB: nil, Err: err})
 	}
 
 	log.Println("Successfully connected to the database!")
-	return db, nil
+	return (&DBConn{DB: db, Err: nil})
 }

@@ -14,11 +14,8 @@ func main() {
 	////////////////////////////
 	// DATABASE HANDSHAKE
 	////////////////////////////
-	db, err := middleware.InitDB()
-	if err != nil {
-		log.Fatal(err)
-	}
-	defer db.Close()
+	var dbConn *middleware.DBConn = middleware.NewDBConn()
+	defer dbConn.DB.Close()
 	log.Println("Database connesso con successo.")
 
 	////////////////////////////////
